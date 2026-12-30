@@ -63,7 +63,7 @@ class DataTest {
 
     @Test fun `locked and broken files say why`() {
         fun why(n: String) = try { put(n); "" } catch (e: ImportProblem) { e.message!! }
-        assertTrue(why("locked.azw"), "locked" in why("locked.azw")); assertTrue(why("x.cbr"), "CBZ" in why("x.cbr"))
+        assertTrue(why("locked.azw"), "locked" in why("locked.azw")); assertTrue(why("x.cbr"), "damaged" in why("x.cbr"))
         for (n in listOf("palm.mobi", "huff.azw", "river.docx", "comic.cbz", "river.rtf", "river.fb2")) { val d = javaClass.getResourceAsStream("/books/$n")!!.readBytes(); for (cut in listOf(70, 200, d.size / 2, d.size - 40)) try { Importer(app).import(d.copyOf(cut).inputStream(), n) } catch (_: ImportProblem) {} }
     }
 
