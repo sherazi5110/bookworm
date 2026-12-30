@@ -142,6 +142,16 @@ fun Told(f: Facts) {
     val from = listOf(if (f.isbn.isEmpty()) "" else "ISBN ${f.isbn}", if (f.source.isEmpty()) "" else "From ${f.source}").filter { it.isNotEmpty() }.joinToString(". "); if (from.isNotEmpty()) Words(from, 14.sp, color = look.soft)
 }
 
+/** In Settings: books that find their own section. */
+@Composable
+internal fun ColumnScope.SortSettings(model: AppModel) {
+    val at = model.sorting; val l = model.loose
+    Words("Bookworm looks at what the catalogues say about a book, at its title and author, and at its first pages, all on this device. A book you have moved yourself stays where you put it.", 16.sp)
+    Choice("Sort books by themselves", "New books go to the section they belong in", model.memory.settings.sort) { on -> model.settings { it.copy(sort = on) }; if (on) model.sortNew() }
+    if (at != null) { Words("Sorting ${(at.first + 1).coerceAtMost(at.second)} of ${at.second} books", 16.sp, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, weight = FontWeight.SemiBold); Bar(at.first / at.second.toFloat()) }
+    else if (l.isNotEmpty()) MainButton(if (l.size == 1) "Sort 1 book now" else "Sort ${l.size} books now", Modifier.fillMaxWidth(), Icons.library) { model.sort(l) }
+}
+
 /** In Settings: the switch for new books, and the search for all of them. */
 @Composable
 internal fun ColumnScope.LookUpSettings(model: AppModel) {

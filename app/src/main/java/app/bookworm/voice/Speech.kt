@@ -3,7 +3,7 @@ package app.bookworm.voice
 import app.bookworm.data.Script
 
 /** One stretch of text that is said in one breath: where it stands in its part, how it is said, and the rest after it in seconds. */
-data class Phrase(val from: Int, val to: Int, val say: String, val rest: Float)
+data class Phrase(val from: Int, val to: Int, val say: String, val rest: Float, val verse: Verse? = null)
 
 /** Turns printed text into what a reader would say: sentence by sentence, with the pauses, and without what is only there for the eye. */
 object Speech {
@@ -48,11 +48,13 @@ object Speech {
     private const val LONG = 230
 
     /** [title] is how many letters at the start are a heading. */
-    fun cut(text: String, lang: String, title: Int = 0): List<Phrase> {
-        val out = ArrayList<Phrase>(); var at = 0
+    fun cut(text: String, lang: String, title: Int = 0, recite: Boolean = false): List<Phrase> {
+        val out = ArrayList<Phrase>(); var at = 0; var row = 0; val poem = if (recite) Recital.of(text.split('\n')) else emptyList()
         while (at < text.length) {
             val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
-            if (at < end) { val head = at < title; val bits = sentences(text, at, end, lang)
+            val verse = poem.getOrNull(row++)?.takeIf { at >= title }
+            if (verse != null) { val raw = text.substring(at, end); val say = say(raw, lang); if (say.isNotEmpty()) { val a = at + raw.length - raw.trimStart().length; val b = at + raw.trimEnd().length; out += Phrase(a, b, Recital.say(say, verse, lang), Recital.rest(verse, say.last() in "?!؟"), verse) } }
+            else if (at < end) { val head = at < title; val bits = sentences(text, at, end, lang)
                 bits.forEachIndexed { i, (a, b) -> pieces(text, a, b).let { p -> p.forEachIndexed { k, (x, y) -> val last = k == p.size - 1; val say = say(text.substring(x, y), lang, head)
                     out += Phrase(x, y, say, if (say.isEmpty()) (if (i == bits.size - 1) .7f else 0f) else if (!last) .16f else if (head) 1.1f else if (i == bits.size - 1) .8f else if (text.substring(x, y).trimEnd().trimEnd(*CLOSERS.toCharArray()).lastOrNull() in setOf('?', '!', '؟')) .5f else .42f) } } }
                 if (bits.isEmpty()) out.lastOrNull()?.let { out[out.size - 1] = it.copy(rest = maxOf(it.rest, 1.1f)) } }

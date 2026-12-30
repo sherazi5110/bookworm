@@ -20,10 +20,12 @@ import app.bookworm.data.Format
 import app.bookworm.data.Importer
 import app.bookworm.ui.PENS
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.io.File
-import kotlin.coroutines.coroutineContext
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -84,7 +86,10 @@ abstract class Pages(protected val context: Context, val book: Book, val style: 
         fun ink(dark: Boolean) = if (dark) 0xFFD9DADE.toInt() else 0xFF24262A.toInt()
         fun soft(dark: Boolean) = if (dark) 0xFFA4A8B0.toInt() else 0xFF64676E.toInt()
 
-        suspend fun make(context: Context, book: Book, style: PageStyle): Pages = if (book.format == Format.PDF) PdfPages(context, book, style) else if (book.format == Format.CBZ) ComicPages(context, book, style) else TextPages(context, book, style, split(Importer.text(book))).also { it.build() }
+        suspend fun make(context: Context, book: Book, style: PageStyle): Pages = if (book.format == Format.PDF) PdfPages(context, book, style) else if (book.format == Format.CBZ) ComicPages(context, book, style) else TextPages(context, book, style, Shelved.text(context, book)).also { it.build() }
+
+        /** Works out ahead of time what opening [book] will need. */
+        suspend fun prepare(context: Context, book: Book, style: PageStyle) { if (book.format != Format.PDF && book.format != Format.CBZ && Shelved.cuts(context, book, style) == null) make(context, book, style).close() }
 
         /** Very long chapters are laid out in parts so that no single step takes long. */
         fun split(chapters: List<Chapter>, limit: Int = 60_000): List<Chapter> = chapters.flatMap { ch ->
@@ -125,10 +130,17 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
     override val count get() = pages.size
 
     suspend fun build() {
-        val out = ArrayList<Page>()
-        for (ch in chapters.indices) {
-            coroutineContext.ensureActive()
-            val l = lay(ch); var first = 0
+        Shelved.cuts(context, book, style)?.let { c -> pages = List(c.size / 4) { Page(c[it * 4], c[it * 4 + 1], c[it * 4 + 2], c[it * 4 + 3]) }; if (pages.isNotEmpty() && pages.all { it.chapter < chapters.size }) return }
+        // the parts do not depend on each other, so several are laid out at once; one core is left for the screen
+        val hands = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 6); val next = java.util.concurrent.atomic.AtomicInteger(); val done = arrayOfNulls<List<Page>>(chapters.size)
+        coroutineScope { repeat(hands) { launch(Dispatchers.Default) { while (true) { val ch = next.getAndIncrement(); if (ch >= chapters.size) break; ensureActive(); done[ch] = cut(ch) } } } }
+        pages = done.flatMap { it.orEmpty() }.ifEmpty { listOf(Page(0, 0, -1, 0)) }
+        Shelved.keep(context, book, style, IntArray(pages.size * 4) { i -> pages[i / 4].let { p -> when (i % 4) { 0 -> p.chapter; 1 -> p.first; 2 -> p.last; else -> p.position } } })
+    }
+
+    private fun cut(ch: Int): List<Page> {
+        val out = ArrayList<Page>(); run {
+            val l = set(ch); var first = 0
             while (first < l.lineCount) {
                 val y = l.getLineTop(first); var last = first
                 while (last + 1 < l.lineCount && l.getLineBottom(last + 1) - y <= room) last++
@@ -136,20 +148,19 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
                 out += Page(ch, first, last, starts[ch] + l.getLineStart(first)); first = last + 1
             }
         }
-        if (out.isEmpty()) out += Page(0, 0, -1, 0)
-        pages = out
+        return out
     }
 
-    private fun lay(ch: Int): StaticLayout = synchronized(layouts) { layouts[ch] } ?: run {
+    private fun lay(ch: Int): StaticLayout = synchronized(layouts) { layouts[ch] } ?: set(ch).also { synchronized(layouts) { layouts[ch] = it } }
+    private fun set(ch: Int): StaticLayout {
         val text = texts[ch]; val title = chapters[ch].title.length; val s = SpannableString(text)
         if (title > 0) { s.setSpan(AbsoluteSizeSpan((style.textPx * 1.6f).roundToInt()), 0, title, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); s.setSpan(TypefaceSpan(titleFace), 0, title, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         val indent = (style.textPx * 1.25f).roundToInt(); var at = if (title > 0) title + 1 else 0; var n = 0
         while (at < text.length) { val end = text.indexOf('\n', at).let { if (it < 0) text.length else it + 1 }; if (n++ > 0) s.setSpan(LeadingMarginSpan.Standard(indent, 0), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); at = end }
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = this@TextPages.style.textPx; typeface = face; color = ink(dark) }
-        StaticLayout.Builder.obtain(s, 0, s.length, p, textWidth).setLineSpacing(0f, if (urdu) 1f else if (arabic) 1.12f else 1.32f).setIncludePad(false)
+        return StaticLayout.Builder.obtain(s, 0, s.length, p, textWidth).setLineSpacing(0f, if (urdu) 1f else if (arabic) 1.12f else 1.32f).setIncludePad(false)
             .setUseLineSpacingFromFallbacks(arabic).setTextDirection(if (style.rtl) android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
-            .also { synchronized(layouts) { layouts[ch] = it } }
     }
 
     override fun positionOf(page: Int) = pages[page.coerceIn(0, count - 1)].position
@@ -258,6 +269,11 @@ class PdfPages(context: Context, book: Book, style: PageStyle) : DrawnPages(cont
     }
 
     override fun close() { super.close(); synchronized(pdf) { if (!closed) { closed = true; pdf.close(); fd.close() } } }
+
+    companion object {
+        /** How tall the pages inside are for their width; the cover, which the book's own measure is from, is often another shape. */
+        fun shape(book: Book): Float? = try { ParcelFileDescriptor.open(File(book.filePath!!), ParcelFileDescriptor.MODE_READ_ONLY).use { f -> PdfRenderer(f).use { d -> d.openPage(d.pageCount / 2).use { it.height / it.width.toFloat() } } } } catch (_: Exception) { null }
+    }
 }
 
 /** A comic: every page is a picture. */

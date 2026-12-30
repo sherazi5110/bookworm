@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -82,7 +84,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     val lying = H < 520.dp; val wide = W >= 720.dp && !lying; val tone = Color(Pages.tone(false)); val cloth = book.style?.color ?: book.color
 
     // ---- the book ----
-    val bookW = if (lying) W * .44f else minOf(W * if (wide) .62f else .97f, 860.dp); val pw = with(dens) { (bookW / 2.1f).roundToPx() }.coerceIn(200, 900); val shape = (book.heightMm / book.widthMm.toFloat()).coerceIn(1.15f, 1.62f); val ph = (pw * shape).roundToInt()
+    val bookW = if (lying) W * .44f else minOf(W * if (wide) .62f else .97f, 860.dp); val pw = with(dens) { (bookW / 2.1f).roundToPx() }.coerceIn(200, 900); val inside by produceState<Float?>(null, book.id) { if (book.format == app.bookworm.data.Format.PDF) value = withContext(Dispatchers.IO) { app.bookworm.reader.PdfPages.shape(book) } }; val shape = (inside ?: (book.heightMm / book.widthMm.toFloat())).coerceIn(1.0f, 1.9f); val ph = (pw * shape).roundToInt()
     var leaves by remember(book.id) { mutableStateOf<Leaves?>(null) }; val sound = remember { PaperSound() }; LaunchedEffect(set.sound) { sound.on = set.sound }; LaunchedEffect(Unit) { launch(Dispatchers.Default) { sound.prepare() } }; DisposableEffect(Unit) { onDispose { sound.release() } }
     LaunchedEffect(book.id, pw, ph, set.hand) {
         val d = pw / 420f; val style = PageStyle(pw, ph, d, pw / 25f, false, true, 0, 0, book.rtl, set.hand)
@@ -94,11 +96,22 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
         if (to > from) { delay((l.pages.share(s, from + 1) * s.seconds * 1000 / set.pace).toLong()); l.goal = to }
     }
     val rise = remember { Animatable(.9f) }; LaunchedEffect(Unit) { rise.animateTo(1f, spring(.75f, 160f)) }
+    // ---- a finger on a word, or on the buttons beside play: read on from there ----
+    val feel = androidx.compose.ui.platform.LocalHapticFeedback.current; val scope = rememberCoroutineScope(); var mark by remember { mutableStateOf<Offset?>(null) }; val glow = remember { Animatable(0f) }; var aim by remember { mutableStateOf<Int?>(null) }; LaunchedEffect(now) { if (now != null) aim = null }
+    fun touch(q: Offset, wide: Float, spread: Spread) {
+        val l = leaves ?: return; if (l.move != null) return; val p = l.pages; val (side, u, v) = spread.find(if (book.rtl) wide - q.x else q.x, q.y) ?: return; val page = l.at + if (side > 0) 1 else 0; if (page !in 0 until p.count) return
+        mark = q; feel.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        scope.launch { launch { glow.snapTo(1f); glow.animateTo(0f, tween(900)) }
+            val w = withContext(Dispatchers.Default) { p.learn(page); val x = (if (book.rtl) 1 - u else u) * p.style.width; val y = v * p.style.height; val r = p.style.textPx; listOf(0f to 0f, 0f to -r, 0f to r, -r * 1.5f to 0f, r * 1.5f to 0f, 0f to -2 * r, 0f to 2 * r).firstNotNullOfOrNull { (a, b) -> p.wordAt(page, x + a, y + b) } }
+            if (w == null) model.message = "Tap a word to read from there." else { aim = page; if (w.from >= 0) n.start(book, w.from, null, app.bookworm.voice.Aim.Word) else n.start(book, p.positionOf(w.page), w.spot.coerceAtLeast(0), app.bookworm.voice.Aim.Word) } }
+    }
+    fun turnTo(by: Int) { val l = leaves ?: return; val p = l.pages; val here = aim ?: n.now?.let { p.pageOf(it) } ?: l.goal; val to = (here + by).coerceIn(0, p.count - 1); if (to == here && by > 0) return; aim = to; l.goal = to / 2 * 2; n.start(book, p.positionOf(to), null, app.bookworm.voice.Aim.Page) }
     val scene: @Composable (Modifier) -> Unit = { m ->
         val spread = remember { Spread() }; val blur = remember { BlurMaskFilter(with(dens) { 22.dp.toPx() }, BlurMaskFilter.Blur.NORMAL) }
-        Canvas(m.graphicsLayer { scaleX = rise.value; scaleY = rise.value; alpha = ((rise.value - .9f) * 14).coerceIn(0f, 1f) }.semantics { contentDescription = "${book.title}, open" }) {
+        Canvas(m.graphicsLayer { scaleX = rise.value; scaleY = rise.value; alpha = ((rise.value - .9f) * 14).coerceIn(0f, 1f) }.pointerInput(book.id) { detectTapGestures { touch(it, size.width.toFloat(), spread) } }.semantics { contentDescription = "${book.title}, open. Tap a word to read from there" }) {
             val l = leaves; val mv = l?.move; val q = if (mv != null) l.way.value else null; val lo = mv?.let { minOf(it.first, it.second) } ?: l?.at ?: 0; val hi = mv?.let { maxOf(it.first, it.second) } ?: l?.at ?: 0; val all = l?.pages?.count ?: 1
             scale(if (book.rtl) -1f else 1f, 1f, center) { spread.draw(drawContext.canvas.nativeCanvas, RectF(0f, 0f, size.width, size.height), shape, (book.thicknessMm / book.widthMm.toFloat()).coerceIn(.05f, .20f), (l?.at ?: 0) / all.coerceAtLeast(1).toFloat(), l?.get(lo), l?.get(hi + 1), q, l?.get(lo + 1), l?.get(hi), cloth, tone.toArgb(), if (night) .93f else 1f, if (night) android.graphics.Color.BLACK else 0xFF3A3F4A.toInt(), blur) }
+            mark?.let { if (glow.value > 0f) { val r = 26.dp.toPx() * (1.25f - glow.value * .45f); drawCircle(Brush.radialGradient(0f to look.bar1.copy(alpha = .55f * glow.value), 1f to Color.Transparent, center = it, radius = r), r, it) } }
         }
     }
 
@@ -106,7 +119,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     val words: @Composable (Modifier) -> Unit = { m ->
         Box(m, Alignment.Center) {
             if (n.waiting || now == null && n.playing) Words("Getting ready…", 20.sp, weight = FontWeight.SemiBold, color = look.soft)
-            else if (now == null) Words(if (n.need != null) "" else "Press play to listen", 20.sp, weight = FontWeight.SemiBold, color = look.soft)
+            else if (now == null) Words(if (n.need != null) "" else "Press play, or tap a word in the book", 20.sp, weight = FontWeight.SemiBold, color = look.soft)
             else if (set.captions.on) Subtitle(heard, set.captions, n.lang, Modifier.fillMaxSize(), if (lying) .72f else if (wide) 1.42f else 1f, set.hand)
         }
     }
@@ -118,15 +131,15 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     val chips: @Composable (Modifier) -> Unit = { m ->
         val l = leaves; val marks = model.memory.marks[book.id].orEmpty(); val here = l?.let { it.pages.positionOf(it.at) to if (it.at + 2 < it.pages.count) it.pages.positionOf(it.at + 2) else Int.MAX_VALUE }; val on = here?.let { (a, b) -> marks.firstOrNull { it in a until b } }
         Row(m.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Pill("Voice", Icons.speak) { open = "Voice" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }
+            Pill("Voice", Icons.speak) { open = "Voice" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
             Pill(if (set.pace == 1f) "Speed" else "${String.format(java.util.Locale.US, "%.2f", set.pace).trimEnd('0').trimEnd('.')}×", Icons.speed) { open = "Speed" }; Pill(n.sleep?.let { if (it < 0) "Chapter" else "${((it - android.os.SystemClock.elapsedRealtime()) / 60_000f).roundToInt().coerceAtLeast(1)} min" } ?: "Timer", Icons.clock, n.sleep != null) { open = "Timer" }
             Pill(if (on != null) "Marked" else "Bookmark", Icons.mark, on != null) { model.mark(book, on ?: now?.let { if (it.page >= 0) it.page else it.from } ?: here?.first ?: 0) }
         }
     }
     val along: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            val l = leaves; val p = l?.pages; val at = l?.goal ?: 0
-            PageSlider(at, p?.count ?: 1, book.rtl) { i -> if (p != null) { l.goal = i / 2 * 2; n.start(book, p.positionOf(i)) } }
+            val l = leaves; val p = l?.pages; val at = if (p == null) 0 else (aim ?: now?.let { p.pageOf(it) }?.takeIf { it / 2 * 2 == l.goal } ?: l.goal).coerceIn(0, p.count - 1)
+            PageSlider(at, p?.count ?: 1, book.rtl) { i -> if (p != null) { l.goal = i / 2 * 2; aim = i; n.start(book, p.positionOf(i), null, app.bookworm.voice.Aim.Page) } }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 Words(if (p == null) "" else "Page ${at + 1} of ${p.count}", 14.sp, weight = FontWeight.Medium, color = look.soft)
                 if (p != null) { val seconds = if (book.format == Format.PDF || book.format == Format.CBZ) (p.count - at) * 95f else (p.positionOf(p.count - 1) - p.positionOf(at.coerceAtMost(p.count - 1))) / rate(n.lang); Words(left(seconds / set.pace), 14.sp, weight = FontWeight.Medium, color = look.soft) }
@@ -135,9 +148,11 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     }
     val player: @Composable (Modifier) -> Unit = { m ->
         Row(m, Arrangement.spacedBy(if (lying) 14.dp else 26.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            RoundButton(Icons.last, "Back a sentence", fill = true) { n.skip(-1) }
+            // a book that opens from the right goes on to the left
+            val on = if (book.rtl) -1 else 1
+            RoundButton(Icons.last, if (book.rtl) "Next page" else "Previous page", fill = true) { turnTo(-on) }
             BigPlay(n.playing, if (lying) 60.dp else 78.dp) { n.toggle() }
-            RoundButton(Icons.following, "On a sentence", fill = true) { n.skip(1) }
+            RoundButton(Icons.following, if (book.rtl) "Previous page" else "Next page", fill = true) { turnTo(on) }
         }
     }
 

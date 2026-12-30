@@ -42,6 +42,7 @@ import app.bookworm.data.Book
 import app.bookworm.data.Thing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -183,9 +184,13 @@ fun Library(model: AppModel, wide: Boolean, low: Boolean, width: Dp, height: Dp,
     // a book that has just been read moves to the front of the first shelf: that shelf comes back into view
     val newest = model.memory.recent.firstOrNull(); var known by remember { mutableStateOf(newest) }
     LaunchedEffect(newest) { if (newest != known && model.carried) { known = newest; model.carried = false } else if (newest != known) { known = newest; asked = 0; model.pushed.remove("Continue"); pages.scrollToPage(0) } }
+    LaunchedEffect(Unit) { delay(1800); model.sortNew() }
     var popped by remember { mutableStateOf<String?>(null) }; BackHandler(popped != null) { popped = null }
     LaunchedEffect(pages.currentPage) { popped = null }
-    LaunchedEffect(model.reading) { if (model.reading != null) { delay(COVERED); popped = null } }  // a book that was opened goes back to its place while nobody sees it
+    // a book that is out of its row, and those being read, get their pages ready before they are opened
+    val cut = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(); val soon = remember(popped, model.memory.recent) { (listOfNotNull(popped?.substringAfter('|')) + model.memory.recent.take(3)).distinct().mapNotNull(model::book) }
+    val styles = soon.map { it to app.bookworm.reader.pageStyle(model, it, width, height, cut, 0.dp) }; LaunchedEffect(styles.map { it.first.id to it.second }, model.reading == null) { if (model.reading == null) model.prepare(styles, if (popped != null) 0 else 2500) }
+    LaunchedEffect(model.reading) { if (model.reading != null) { if (model.away) delay(COVERED) else snapshotFlow { model.away }.first { it }; popped = null } }  // a book that was opened goes back to its place while nobody sees it
     // ---- held against the side of the screen, the shelf under it slides along; at its end the next shelves come ----
     val zone = with(dens) { 40.dp.toPx() }; val far = with(dens) { width.toPx() }
     LaunchedEffect(carry.load) { if (carry.load != null) { popped = null; snapshotFlow { if (carry.fell) 0 else if (carry.at.x < zone) -1 else if (carry.at.x > far - zone) 1 else 0 }.collectLatest { d -> if (d != 0) { delay(260)
@@ -482,7 +487,7 @@ private fun Opened(model: AppModel, e: Stands.Opened, S: Float, onHold: () -> Un
     // the reader sends the book back to this place, and it stays empty until the book is here
     DisposableEffect(b.id) { val at = { where[0]?.takeIf { it.isAttached }?.boundsInRoot() }; model.standing[b.id] = at; onDispose { if (model.standing[b.id] === at) model.standing.remove(b.id) } }
     var raised by remember { mutableStateOf(false) }; val up by animateFloatAsState(if (raised) 1f else 0f, spring(1f, 500f), label = "lift"); val tap = { model.open(b, where[0]?.takeIf { it.isAttached }?.boundsInRoot()) }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (model.reading?.id == b.id) 0f else 1f }.onGloballyPositioned { where[0] = it }.holds(b.id, tap, onHold, { raised = it }, onTake).semantics(mergeDescendants = true) { role = Role.Button; onClick { tap(); true }; onLongClick("Change or move") { onHold(); true } }.graphicsLayer { translationY = -5.dp.toPx() * up }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (model.away && model.reading?.id == b.id) 0f else 1f }.onGloballyPositioned { where[0] = it }.holds(b.id, tap, onHold, { raised = it }, onTake).semantics(mergeDescendants = true) { role = Role.Button; onClick { tap(); true }; onLongClick("Change or move") { onHold(); true } }.graphicsLayer { translationY = -5.dp.toPx() * up }
         .drawBehind { softShadow(4.dp.toPx(), look.shadow, 12.dp.toPx(), 6.dp.toPx(), .5f) }) {
         if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = if (look.night > 0) ColorFilter.tint(lerp(Color.White, look.washed(look.lit(Color(0xFFE0BC98)), .22f), look.night), BlendMode.Modulate) else null)
         else Box(Modifier.fillMaxSize().background(Color(b.color)).semantics { contentDescription = b.title })

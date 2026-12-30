@@ -129,6 +129,7 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
         "Speed" -> { PaceSlide(model); FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { listOf(.75f to "Slow", 1f to "Natural", 1.25f to "Quick", 1.5f to "Fast").forEach { (v, t) -> Flat(t, main = model.memory.settings.pace == v) { model.settings { it.copy(pace = v) }; n.paced() } } }; RestSlide(model) }
         "Music" -> { MusicPicker(model, book); MusicLevel(model); Words("Whole albums to download are in Settings, Narrator.", 15.sp, color = look.soft) }
         "Subtitles" -> SubtitleChoices(model, n.lang)
+        "Skip" -> LeftOut(model, book)
         "Timer" -> FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             val t = n.sleep; val now = android.os.SystemClock.elapsedRealtime(); Words(if (t == null) "Fall silent after a while." else if (t == Narrator.CHAPTER) "Silent at the end of this chapter." else "Silent in ${((t - now) / 60_000f).roundToInt().coerceAtLeast(1)} minutes.", 16.sp, Modifier.fillMaxWidth())
             listOf(10, 20, 30, 45, 60).forEach { m -> Flat("$m min") { n.sleep = android.os.SystemClock.elapsedRealtime() + m * 60_000L } }
@@ -137,7 +138,40 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
     }
 }
 
-private val PARTS = listOf("Page", "Voice", "Music", "Speed", "Timer")
+/** What the narrator leaves unread, in every book. */
+@Composable
+private fun Unread(model: AppModel, book: Book?) {
+    val s = model.memory.settings; fun set(f: (app.bookworm.data.Settings) -> app.bookworm.data.Settings) { model.settings(f); if (book != null && model.narrator.book?.id == book.id && model.narrator.need == null) model.narrator.changed() }
+    Choice("Skip page numbers and titles", "The small print at the top and foot of each page", s.bare) { on -> set { it.copy(bare = on) } }
+    Choice("Skip covers and contents", "Also the publisher’s page and the index", s.skim) { on -> set { it.copy(skim = on) } }
+    Choice("Skip introductions", "Forewords and thanks, in books with chapters", s.skipBefore) { on -> set { it.copy(skipBefore = on) } }
+}
+
+/** Pages or chapters of this book that are not to be read aloud. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LeftOut(model: AppModel, book: Book) {
+    val n = model.narrator; val look = LocalLook.current; val drawn = book.format == app.bookworm.data.Format.PDF || book.format == app.bookworm.data.Format.CBZ; val l = model.memory.skips[book.id].orEmpty(); val names = if (n.book?.id == book.id) n.chapters else emptyList()
+    if (drawn) {
+        val now = n.now?.page?.takeIf { it >= 0 } ?: model.memory.heard[book.id] ?: 0
+        Words("Pages to leave out", 17.sp, weight = FontWeight.SemiBold)
+        var a by remember { mutableStateOf("1") }; var b by remember { mutableStateOf("") }; val from = a.toIntOrNull(); val to = b.toIntOrNull(); val good = from != null && to != null && from in 1..to && to <= book.pages && to - from + 1 < book.pages
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.Bottom) { Box(Modifier.weight(1f)) { Field("From page", a) { t -> a = t.filter(Char::isDigit).take(5) } }; Box(Modifier.weight(1f)) { Field("To page", b) { t -> b = t.filter(Char::isDigit).take(5) } } }
+        MainButton("Skip these pages", Modifier.fillMaxWidth()) { if (good) { model.leaveOut(book, l + listOf(from!! - 1..to!! - 1)); a = "1"; b = "" } else model.message = "Choose pages between 1 and ${book.pages}." }
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            if (now > 0) Flat("Begin the book at page ${now + 1}") { model.leaveOut(book, l + listOf(0..now - 1)) }
+            if (now < book.pages - 1) Flat("Skip page ${now + 1}") { model.leaveOut(book, l + listOf(now..now)) }
+        }
+        if (l.isNotEmpty()) { Words("Left out now", 16.sp, color = look.soft); FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { l.forEach { r -> val t = if (r.first == r.last) "Page ${r.first + 1}" else "Pages ${r.first + 1} to ${r.last + 1}"; Flat(t, Modifier.semantics { contentDescription = "Read $t again" }, Icons.close) { model.leaveOut(book, l - listOf(r).toSet()) } } } }
+    } else if (names.size > 1) {
+        Words("Chapters to read", 17.sp, weight = FontWeight.SemiBold); var all by remember { mutableStateOf(false) }
+        names.withIndex().take(if (all) 400 else 12).forEach { (i, t) -> val out = l.any { i in it }; Choice(t.ifBlank { "Part ${i + 1}" }, "", !out) { on -> val each = l.flatten().toSet(); model.leaveOut(book, (if (on) each - i else each + i).map { it..it }) } }
+        if (names.size > 12) Flat(if (all) "Show fewer" else "All ${names.size} chapters") { all = !all }
+    }
+    Words("In every book", 17.sp, weight = FontWeight.SemiBold); Unread(model, book)
+}
+
+private val PARTS = listOf("Page", "Voice", "Music", "Speed", "Skip", "Timer")
 
 /** The reader's controls while a book is being read aloud: all there is to press, on one sheet. [page] is what they show otherwise. */
 @Composable
@@ -250,10 +284,12 @@ fun narratorSettings(model: AppModel, lang: String, onLang: (String) -> Unit): L
     {
         Card("How it reads") {
             PaceSlide(model); RestSlide(model); VoiceLevel(model)
+            Choice("Recite poems", "Unhurried, with a silence after each verse", model.memory.settings.recite) { on -> model.settings { it.copy(recite = on) }; if (model.narrator.need == null) model.narrator.changed() }
             Choice("Turn the pages", "The book follows the voice", model.memory.settings.follow) { on -> model.settings { it.copy(follow = on) } }
             Choice("Light up the sentence", "On the pages, so you can read along", model.memory.settings.trace) { on -> model.settings { it.copy(trace = on) } }
         }
     },
+    { Card("What it leaves out") { Unread(model, model.narrator.book); Words("To skip pages or chapters of one book, tap Skip on the narrator’s screen.", 15.sp, color = LocalLook.current.soft) } },
     { Card("Subtitles") { SubtitleChoices(model, lang) } },
     { Card("Music behind the voice") { MusicPicker(model, null); MusicLevel(model) } },
     { Card("More music") { MusicShelf(model) } },

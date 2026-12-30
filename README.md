@@ -5,6 +5,9 @@ A book reader for Android phones and tablets: a glass library with solid books, 
 - Reads PDF, EPUB, comics, text and more
 - Natural voices on the device, in 28 languages, downloaded when wanted
 - A narrator's screen with subtitles, and music behind the voice
+- Tap a word in the open book to hear it from there; page numbers, running titles and front pages are left out if you like
+- Poems are recited line by line
+- Books are sorted into sections by their details, title and first pages
 - Reads scanned Urdu, Persian and Arabic pages
 - Covers, spines and shelves to dress as you like
 - Dictionary, highlights, awards and backup, all on the device

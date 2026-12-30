@@ -84,7 +84,7 @@ private fun Colours(name: String, all: List<Tint>, chosen: Int, wall: Color, lig
 }
 
 /** What is new, for the update card. */
-private val NEWS = listOf("The narrator has a screen of its own: the words a few at a time, the open book turning its pages, and the player at the foot", "Subtitles that rise, fade, flip, type themselves and more, in the size, colour and font you like", "Urdu, Arabic and Persian books that are only scanned pages can be read aloud, with new letters to download", "The narrator remembers where it stopped in every book", "A tap while the narrator reads shows the controls and never turns the page", "63 pieces of music in 15 kinds to download", "Everything about listening is in Settings, Narrator", "Find a book’s author, year, description and cover online: hold a book, or open its page", "Carry books and ornaments from shelf to shelf: hold one, then move your finger", "Ornaments you take away stay away", "No more shadow in the shape of a spine")
+private val NEWS = listOf("Tap any word in the book on the narrator’s screen to hear it from there; the buttons beside play turn the page", "Page numbers, running titles, covers and contents are no longer read aloud, and you can leave out any pages of a book", "Poems are recited: slower, line by line, with a silence after each verse", "Three more voices for Urdu", "Books find their own section by their details, title and first pages", "Long books open much faster, and a book in two places no longer vanishes from the other")
 
 /** Day or night, and the colour of buttons and titles. */
 @Composable
@@ -156,6 +156,7 @@ fun SettingsScreen(model: AppModel, wide: Boolean, top: Dp, bottom: Dp, room: Ba
                         Choice("Open my last book", "Start the app on the page you left", set.resume) { on -> model.settings { it.copy(resume = on) } }
                     }
                 },
+                { Card("Sections") { SortSettings(model) } },
                 { Card("Book details and covers") { LookUpSettings(model) } },
                 { Card("Dictionary") { Words("Hold any word in a book to see its meaning. It works without the internet.", 16.sp) } })),
             Triple("Narrator", Icons.speak, narratorSettings(model, lang) { lang = it }),

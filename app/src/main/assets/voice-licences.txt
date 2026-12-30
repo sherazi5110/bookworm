@@ -4,6 +4,8 @@ Storytellers: Supertonic 3 by Supertone, OpenRAIL-M licence.
 Heart and friends: Kokoro 82M by hexgrad, Apache License 2.0.
 Khadijah and Musa: Matcha-TTS Persian voices from the k2-fsa project, CC0.
 Zara and Ahsan: Matcha-TTS Urdu voices by Ahsan Talal, Apache License 2.0.
+Mehr and Kamal: Nawa-TTS by Mahwiz Khalil, MIT licence. Both are synthetic voices.
+Fasih: Piper Urdu voice by Ihor Shevchuk, MIT licence, made from recordings by Muhammad Noman with the contributor's approval.
 Vocos vocoder by BSC-LT, Apache License 2.0.
 The voice engine is sherpa-onnx by the k2-fsa project (Apache License 2.0) with ONNX Runtime by Microsoft (MIT licence). How letters sound comes from espeak-ng (GNU General Public License 3).
 

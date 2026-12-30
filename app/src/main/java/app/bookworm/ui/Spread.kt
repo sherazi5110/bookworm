@@ -17,6 +17,7 @@ class Spread {
     private val verts = FloatArray((N + 1) * (M + 1) * 2); private val tints = IntArray((N + 1) * (M + 1)); private val out = FloatArray(2)
     private var w = 0f; private var h = 0f; private var cx = 0f; private var cy = 0f; private var eye = 1f; private var sn = 0f; private var cs = 1f
 
+    private var tl = 0f; private var tr = 0f; private var low = 0f
     private fun put(x: Float, y: Float, z: Float) { val yy = y * cs - z * sn; val far = -y * sn + z * -cs; val k = eye / (eye + far); out[0] = cx + x * k; out[1] = cy + yy * k }
     private fun to(x: Float, y: Float, z: Float, first: Boolean = false) { put(x, y, z); if (first) path.moveTo(out[0], out[1]) else path.lineTo(out[0], out[1]) }
     private fun gray(k: Float, a: Int = 255): Int { val v = (255 * k.coerceIn(0f, 1f)).toInt(); return Color.argb(a, v, v, v) }
@@ -32,7 +33,7 @@ class Spread {
         val tilt = TILT * PI.toFloat() / 180; sn = sin(tilt); cs = cos(tilt)
         // the largest page of this shape that fits, boards and all
         w = min(size.width() / 2.16f, size.height() / 1.02f / page); h = w * page; eye = h * 4.2f; cx = size.centerX(); val t = w * thick; cy = size.centerY() + t * sn * .4f
-        val m = w * .030f; val tl = t * (.16f + .84f * done.coerceIn(0f, 1f)); val tr = t * (.16f + .84f * (1 - done.coerceIn(0f, 1f))); val low = min(tl, tr) * .45f
+        val m = w * .030f; tl = t * (.16f + .84f * done.coerceIn(0f, 1f)); tr = t * (.16f + .84f * (1 - done.coerceIn(0f, 1f))); low = min(tl, tr) * .45f
 
         // what it throws on the table
         for (i in 0..1) { path.rewind(); val o = m + h * if (i == 0) .012f else -.01f; to(-w - o, -h / 2 + h * .05f, 0f, true); to(w + o, -h / 2 + h * .05f, 0f); to(w + o, h / 2 + o, 0f); to(-w - o, h / 2 + o, 0f); path.close()
@@ -48,6 +49,14 @@ class Spread {
         val q = turn?.coerceIn(0f, 1f)
         sheet(c, left, -1, tl, low, tone, warm, if (q == null) 0f else max(0f, (q - .5f) * 2)); sheet(c, right, 1, tr, low, tone, warm, if (q == null) 0f else max(0f, (.5f - q) * 2))
         if (q != null) over(c, q, front, back, tl, tr, low, tone, warm)
+    }
+
+    /** What lies under a point of the last drawing: -1 for the left page or 1 for the right, and how far across and down that page. */
+    fun find(x: Float, y: Float): Triple<Int, Float, Float>? {
+        if (w <= 0f) return null; var best: Triple<Int, Float, Float>? = null; var near = w * w * .0016f
+        fun look(side: Int, us: Float, vs: Float, step: Float, n: Int) { for (i in -n..n) for (j in -n..n) { val u = us + i * step; val v = vs + j * step; if (u !in 0f..1f || v !in 0f..1f) continue; put(side * u * w, (v - .5f) * h, rise(u, if (side > 0) tr else tl, low)); val d = (out[0] - x) * (out[0] - x) + (out[1] - y) * (out[1] - y); if (d < near) { near = d; best = Triple(side, u, v) } } }
+        look(if (x < cx) -1 else 1, .5f, .5f, .02f, 25); best?.let { (s, u, v) -> look(s, u, v, .0025f, 8) }
+        return best?.let { (s, u, v) -> Triple(s, if (s > 0) u else 1 - u, v) }
     }
 
     /** The cut edges of the paper: the foot and the fore-edge, where the lower sheets reach a little further out. */

@@ -238,6 +238,21 @@ class DataTest {
         }
     }
 
+    @Test fun `a very long book opens fast`() = runBlocking {
+        val line = "Shall I compare thee to a summer's day? Thou art more lovely and more temperate, and often is his gold complexion dimmed."; val f = java.io.File(app.filesDir, "long.epub")
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z -> fun put(n: String, t: String) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() }
+            put("META-INF/container.xml", "<container><rootfiles><rootfile full-path=\"b.opf\"/></rootfiles></container>")
+            put("b.opf", "<package><metadata><title>Long</title></metadata><manifest>" + (1..45).joinToString("") { "<item id=\"c$it\" href=\"c$it.html\"/>" } + "</manifest><spine>" + (1..45).joinToString("") { "<itemref idref=\"c$it\"/>" } + "</spine></package>")
+            for (i in 1..45) put("c$i.html", "<html><body><h1>Play $i</h1>" + (1..1000).joinToString("") { "<p>$it $line</p>" } + "</body></html>") }
+        val b = Book("long1", "Long", "", "Mine", 0, Format.EPUB, 3000, 130, 200, filePath = f.path); val s = PageStyle(1000, 1600, 2f, 40f, false, true, 0, 0)
+        Shelved.forget(app, b); fun open(st: PageStyle) = runBlocking { val t = System.nanoTime(); val p = Pages.make(app, b, st); p.draw(p.pageAt(2_000_000)); p to (System.nanoTime() - t) / 1_000_000 }
+        val t = System.nanoTime(); val l = Importer.text(b); val read = (System.nanoTime() - t) / 1_000_000; val (a, first) = open(s); val (c, second) = open(s); val (d, night) = open(s.copy(dark = true))
+        println("AWARD long book: ${l.sumOf { it.body.length }} letters, ${a.count} pages, reading alone $read ms, first $first ms, again $second ms, dark $night ms on ${Runtime.getRuntime().availableProcessors()} cores")
+        assertEquals(a.count, c.count); assertEquals(a.count, d.count); for (i in 0 until a.count step 97) { assertEquals(a.positionOf(i), c.positionOf(i)); assertEquals(a.textOf(i), c.textOf(i)) }
+        assertTrue("$second of $first", second * 2 < first)
+        val big = Pages.make(app, b, s.copy(textPx = 60f)); assertTrue(big.count > a.count); f.writeBytes(f.readBytes().copyOf()); f.setLastModified(1_000_000); assertEquals(a.count, Pages.make(app, b, s).count)
+    }
+
     @Test fun `paper folds without stretching`() {
         val f = Fold(400f, 600f, Offset(400f, 600f), Offset(250f, 420f))
         assertEquals(250f, f.mirror(Offset(400f, 600f)).x, .1f); assertEquals(420f, f.mirror(Offset(400f, 600f)).y, .1f)

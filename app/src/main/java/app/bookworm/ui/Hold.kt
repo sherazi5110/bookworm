@@ -55,6 +55,7 @@ private fun BookCard(model: AppModel, b: Book, room: Dp, onClose: () -> Unit) {
                     Flat("About this book", m, Icons.book, 27.dp, pad = 8.dp) { onClose(); model.detail = b }; Flat("Delete", m, Icons.bin, 27.dp) { sure = true }
                 }
                 Words("Move to another section", 17.sp, Modifier.padding(top = 4.dp), weight = FontWeight.SemiBold)
+                if (b.id in model.memory.homes) Flat("Let Bookworm choose", icon = Icons.library, radius = 24.dp) { model.release(b); onClose() }
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                     model.sectionNames.forEach { (k, n) -> Flat(n, main = k == b.genre, radius = 24.dp) { if (k != b.genre) model.moveTo(b, k); onClose() } }
                     if (naming == null) Flat("New section", icon = Icons.add, radius = 24.dp) { naming = "" }

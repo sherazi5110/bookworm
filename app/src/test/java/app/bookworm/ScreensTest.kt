@@ -39,6 +39,8 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = "w892dp-h412dp-land-xhdpi") class LyingStageTest : Walk() { @Test fun lying() = lying("lying") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFindTest : Walk() { @Test fun found() = found("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFindTest : Walk() { @Test fun found() = found("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletTwinTest : Walk() { @Test fun twins() = twins("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneTwinTest : Walk() { @Test fun twins() = twins("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneColoursTest : Walk() { @Test fun colours() = colours("phone") }
 
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneCarryTest : Walk() { @Test fun carried() = carried("phone") }
@@ -112,6 +114,24 @@ abstract class Walk {
         }
     }
 
+    /** A book that stands on two shelves, and one whose pages take long to be ready; then books that sort themselves. */
+    protected fun twins(p: String) {
+        val b = model.sections.first { it.key == "Mine" }.books[1]; model.began(b); settle(); fun ink(name: String): Int { val dir = File(System.getProperty("shots")!!, "$name.png"); val r = model.standing[b.id]!!()!!; val x = android.graphics.BitmapFactory.decodeFile(dir.path); var n = 0; for (i in 1..9) for (j in 1..9) n = n * 31 + x.getPixel((r.left + r.width * i / 10).toInt(), (r.top + r.height * j / 14).toInt()); return n }
+        rule.onAllNodesWithContentDescription("Pull out ${b.title}", useUnmergedTree = true)[0].performClick(); settle(); shot("$p-w0"); val before = ink("$p-w0")
+        // its text cannot be had yet: the lock is held, as if the work went on and on
+        val gate = java.util.concurrent.CountDownLatch(1); app.bookworm.reader.Shelved.forget(model.getApplication(), b); val slow = Thread { synchronized(app.bookworm.reader.Shelved.lock(b)) { gate.await() } }.apply { start() }; Thread.sleep(50)
+        rule.mainClock.autoAdvance = false; rule.onAllNodesWithContentDescription("Open ${b.title}", useUnmergedTree = true)[0].performClick(); rule.mainClock.advanceTimeBy(200); shot("$p-w1"); assertFalse(model.away); assertEquals("its twin stays on the shelf of open books", before, ink("$p-w1"))
+        rule.mainClock.advanceTimeBy(1600); shot("$p-w2-waiting"); rule.onNodeWithText("Opening…").assertExists(); gate.countDown(); slow.join(); rule.mainClock.autoAdvance = true
+        wait("it opens") { rule.onAllNodesWithContentDescription("Page ", substring = true).fetchSemanticsNodes().isNotEmpty() }; settle(); assertTrue(model.away); rule.onNodeWithText("Opening…").assertDoesNotExist(); shot("$p-w3-open")
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle(); assertNull(model.reading); shot("$p-w4-back")
+        // ---- sorting ----
+        fun book(id: String, t: String, a: String) = Book(id, t, a, "Mine", 0xFF335577.toInt(), app.bookworm.data.Format.TXT, 90, 130, 200, filePath = File(rule.activity.filesDir, "$id.txt").apply { writeText("Some plain words. ".repeat(60)) }.path)
+        val l = listOf(book("s1", "The Complete Works of William Shakespeare", "William Shakespeare"), book("s2", "Gottfried Bammes Der Nackte Mensch", ""), book("s3", "Notes", "")); model.fill(l); settle(); model.moveTo(l[1], "Science"); model.message = null
+        model.tab = Tab.Settings; model.settingsTab = 1; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(2); settle(); shot("$p-w5-settings")
+        act(rule.onNodeWithText("Sort 2 books now")); wait("sorted") { model.memory.found.size == 2 }; settle(); assertEquals(listOf("Plays", "Science", "Mine"), listOf("s1", "s2", "s3").map { model.book(it)!!.genre }); assertEquals("The Complete Works of William Shakespeare is now in Plays.", model.message)
+        model.message = null; model.release(l[1]); wait("found again") { model.book("s2")!!.genre == "Art" }; model.tab = Tab.Library; settle(); shot("$p-w6-sorted")
+    }
+
     /** A book looked up on the internet: its details and another cover. */
     protected fun found(p: String) {
         settle(); val art = java.io.ByteArrayOutputStream().also { o -> val c = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888); android.graphics.Canvas(c).apply { drawColor(0xFF7B2D43.toInt()); drawText("EMMA", 60f, 300f, android.graphics.Paint(1).apply { color = android.graphics.Color.WHITE; textSize = 90f }) }; c.compress(Bitmap.CompressFormat.JPEG, 90, o) }.toByteArray(); val asked = ArrayList<String>(); model.catalogue = app.bookworm.data.Catalogue(answers(art, asked))
@@ -122,7 +142,7 @@ abstract class Walk {
         rule.onNodeWithText("Find details online").performClick(); wait("found") { rule.onAllNodesWithContentDescription("Emma, Jane Austen").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("$p-find"); press("Emma, Jane Austen"); wait("the covers come") { rule.onAllNodesWithContentDescription("Cover 3").fetchSemanticsNodes().isNotEmpty() }; settle(); settle(); shot("$p-find-one")
         press("Cover 3"); rule.onAllNodes(hasText("Save"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); wait("it is kept") { model.memory.facts[b().id] != null }; settle(); settle(); val x = model.book(b().id)!!; assertEquals("Emma" to "Jane Austen", x.title to x.author); assertNotNull("it wears the cover", x.style?.photo); assertNull(model.finding); shot("$p-find-page")
         model.finding = AppModel.Finding(b(), true); wait("covers") { rule.onAllNodesWithContentDescription("Cover 2, Emma").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("$p-find-cover"); model.finding = null; settle()
-        model.detail = null; model.tab = Tab.Settings; model.settingsTab = 1; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(2); settle(); shot("$p-find-settings")
+        model.detail = null; model.tab = Tab.Settings; model.settingsTab = 1; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(3); settle(); shot("$p-find-settings")
         for (u in asked) assertFalse(u, "scan" in u || "Woodhouse" in u)
         // no internet: it says so and nothing is lost
         model.catalogue = app.bookworm.data.Catalogue { throw java.io.IOException("off") }; model.finding = AppModel.Finding(b()); wait("it says so") { rule.onAllNodes(hasText("could not be reached", true), true).fetchSemanticsNodes().isNotEmpty() }; shot("$p-find-off"); model.finding = null; settle(); assertNotNull(model.memory.facts[b().id])
@@ -141,7 +161,13 @@ abstract class Walk {
         settle(); val b = model.books.first { it.title == "Treasure Island" }; val n = voice(); model.open(b, null); settle(); settle(); val first = model.memory.position[b.id] ?: 0
         rule.onRoot().performTouchInput { click(center) }; settle(); rule.onNodeWithText("Listen").performClick(); wait("it speaks") { n.now != null }; settle(); assertTrue(model.stage); shot("$p-stage-day")
         model.setNight(true); settle(); shot("$p-stage-night"); fun press(t: String) { rule.onNodeWithContentDescription(t).performClick(); settle() }
-        for (t in listOf("Voice", "Subtitles", "Music", "Timer")) { rule.onNodeWithContentDescription(t).performScrollTo(); press(t); shot("$p-stage-${t.lowercase()}"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle() }
+        for (t in listOf("Voice", "Subtitles", "Music", "Skip", "Timer")) { rule.onNodeWithContentDescription(t).performScrollTo(); press(t); shot("$p-stage-${t.lowercase()}"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle() }
+        // the buttons beside play turn pages, there and back, and the voice goes with them
+        fun leaf() = rule.onAllNodes(hasText("Page ", true) and hasText(" of ", true)).fetchSemanticsNodes().firstNotNullOf { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.joinToString("") { it.text }?.takeIf { it.startsWith("Page ") } }
+        val begun = n.now!!.from; val was = leaf(); press("Next page"); wait("the next page is read") { n.now != null && n.now!!.from > begun }; val then = n.now!!.from; settle(); val far0 = n.now!!.from; println("AWARD $p leaves: $was, ${leaf()}, voice $begun to $then"); shot("$p-stage-turned"); press("Previous page"); wait("back") { n.now != null && n.now!!.from < far0 }; settle()
+        // a finger on a word: the voice goes on from its sentence
+        val open = rule.onNode(hasContentDescription("Tap a word", true)); val here = ArrayList<Int>(); for (y in listOf(.30f, .62f)) { open.performTouchInput { click(Offset(width * .72f, height * y)) }; if (y > .5f) { rule.mainClock.autoAdvance = false; rule.mainClock.advanceTimeBy(120); shot("$p-stage-word"); rule.mainClock.autoAdvance = true }; Thread.sleep(200); settle(); wait("it reads from the word") { n.now != null }; here += n.now!!.from; println("AWARD $p word at $y: ${n.now!!.from} ${leaf()} ${n.now!!.words.take(6).joinToString(" ") { it.text }} ${model.message}") }
+        assertTrue("$here", here[1] > here[0])
         press("Show the pages"); assertFalse(model.stage); assertEquals(b.id, model.reading?.id); shot("$p-mini")
         // a tap at the edge shows what there is to press and leaves the page where it is; a second one puts it away
         fun page() = rule.onAllNodes(SemanticsMatcher("page") { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.any { it.startsWith("Page ") && " of " in it } == true })[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first().substringBefore('.')
@@ -155,7 +181,11 @@ abstract class Walk {
         val long = File(rule.activity.cacheDir, "کہانی.txt").apply { writeText((1..60).joinToString("\n\n") { "ایک دفعہ کا ذکر ہے کہ ایک دور دراز شہر میں ایک بوڑھا آدمی رہتا تھا۔ اسے کتابوں سے بہت محبت تھی۔ وہ ہر شام اپنی پرانی کرسی پر بیٹھ کر کہانیاں پڑھتا تھا اور بچے اس کے گرد جمع ہو جاتے تھے۔" }) }
         model.import(listOf(android.net.Uri.fromFile(long))); wait("the long book comes") { model.memory.imported.isNotEmpty() }; settle(); settle(); val u = model.memory.imported.first(); model.detail = null; model.editing = null; settle()
         val far = app.bookworm.voice.tale(model.getApplication<android.app.Application>(), u).let { t -> t.place(t.parts - 1, kotlinx.coroutines.runBlocking { t.text(t.parts - 1).text.length } * 7 / 10) }; model.goOn(u); settle(); model.narrator.stop(); model.rememberHeard(u, far); model.openAt(u, 0); settle(); settle(); rule.onRoot().performTouchInput { click(center) }; settle(); shot("$p-listen-on-from")
-        rule.onAllNodes(hasText("Listen on from page", true) or hasContentDescription("Listen on from page", true))[0].performClick(); wait("it goes on") { n.now != null }; assertTrue("${n.now?.from} is near $far", kotlin.math.abs(n.now!!.from - far) < 400); assertEquals("ur", n.lang); settle(); settle(); shot("$p-stage-urdu"); model.narrator.stop(); settle(); assertFalse(model.stage)
+        rule.onAllNodes(hasText("Listen on from page", true) or hasContentDescription("Listen on from page", true))[0].performClick(); wait("it goes on") { n.now != null }; assertTrue("${n.now?.from} is near $far", kotlin.math.abs(n.now!!.from - far) < 400); assertEquals("ur", n.lang); settle(); settle(); shot("$p-stage-urdu"); val left = rule.onNodeWithContentDescription("Next page").fetchSemanticsNode().boundsInRoot.left; assertTrue("the next page lies on the left", left < rule.onNodeWithContentDescription("Previous page").fetchSemanticsNode().boundsInRoot.left); val spot = n.now!!.from; rule.onNodeWithContentDescription("Next page").performClick(); wait("on to the left") { n.now != null && n.now!!.from > spot }
+        // again and again it goes on, and back, also where a page begins inside a sentence
+        for (by in listOf("Next page", "Next page", "Previous page", "Previous page")) { val x = n.now!!.from; rule.onNodeWithContentDescription(by).performClick(); wait("$by from $x") { n.now?.let { if (by[0] == 'N') it.from > x else it.from < x } == true } }
+        // a word far into a long sentence is read from the start of that sentence
+        val s0 = n.now!!; n.start(u, s0.to - 5, null, app.bookworm.voice.Aim.Word); wait("its own sentence") { n.now != null }; assertEquals(s0.from, n.now!!.from); model.narrator.stop(); settle(); assertFalse(model.stage)
     }
 
     /** The narrator's screen on a phone held sideways, with its subtitle settings. */

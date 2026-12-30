@@ -48,6 +48,8 @@ data class Settings(
     val follow: Boolean = true, val trace: Boolean = false, // pages turn with the voice; the sentence being said is lit
     val loud: Float = 1f, // the narrator's voice, beside the music
     val captions: Captions = Captions(),
+    val bare: Boolean = true, val skim: Boolean = true, val skipBefore: Boolean = false, val recite: Boolean = true, // left unread: page numbers and running titles; covers, publishers' pages and contents; introductions. Poems are recited
+    val sort: Boolean = true, // books find their own section
     val lookUp: Boolean = false, // new books are looked up on the internet by themselves
 )
 
@@ -76,12 +78,14 @@ data class Memory(
     val words: List<String> = emptyList(),   // looked up, newest first
     val sides: Map<String, Boolean> = emptyMap(), // books the reader has turned round; true opens from the right
     val homes: Map<String, String> = emptyMap(),        // books the reader has put in another section
+    val found: Map<String, String> = emptyMap(),        // the section the app has found for a book; empty if none was clear. [homes] always wins
     val things: Map<String, List<Thing>> = emptyMap(),  // ornaments, for the sections the reader has changed
     val tunes: Map<String, String> = emptyMap(),   // music chosen for one book
     val tongues: Map<String, String> = emptyMap(), // the language of a book, where the app guessed wrong
     val heard: Map<String, Int> = emptyMap(),      // where the narrator stopped
     val within: Map<String, Int> = emptyMap(),     // and how far into the page, for books whose places are pages
     val order: Map<String, List<String>> = emptyMap(), // books in the order the reader has stood them in, for each section; under "Rows", the shelves the reader has begun and the empty ones before them
+    val skips: Map<String, List<IntRange>> = emptyMap(), // pages or chapters the narrator leaves out
     val facts: Map<String, Facts> = emptyMap(), // what was looked up about a book, or written in by the reader
     val open: String? = null,                // the book that was open when the app was last seen
 )

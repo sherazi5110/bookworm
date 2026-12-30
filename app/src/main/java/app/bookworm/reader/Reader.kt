@@ -57,6 +57,14 @@ private class Shown(val pages: Pages) {
     operator fun get(i: Int) = ready[i]
 }
 
+/** How the pages of a book are set on a screen of this size. */
+@Composable
+fun pageStyle(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: Dp): PageStyle {
+    val dens = LocalDensity.current; val set = model.memory.settings; val two = width > height && width >= 560.dp || minOf(width, height) >= 600.dp
+    val W = with(dens) { width.roundToPx() }; val H = with(dens) { height.roundToPx() }
+    return PageStyle(if (two) W / 2 else W, H, dens.density, with(dens) { TEXT[set.textSize].sp.toPx() }, set.darkPages, two, with(dens) { top.roundToPx() }, with(dens) { bottom.roundToPx() }, book.rtl, set.hand)
+}
+
 @Composable
 fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: Dp, backdrop: Backdrop, onCovering: (Boolean) -> Unit) {
     val dens = LocalDensity.current; val context = LocalContext.current; val scope = rememberCoroutineScope(); val set = model.memory.settings
@@ -65,7 +73,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     // everything is worked out for a book that opens from the left; one that opens from the right is handled as in a mirror
     val rtl = book.rtl
     val W = with(dens) { width.roundToPx() }; val H = with(dens) { height.roundToPx() }; val pw = if (two) W / 2 else W
-    val style = PageStyle(pw, H, dens.density, with(dens) { TEXT[set.textSize].sp.toPx() }, set.darkPages, two, with(dens) { top.roundToPx() }, with(dens) { bottom.roundToPx() }, rtl, set.hand)
+    val style = pageStyle(model, book, width, height, top, bottom)
     val tone = Color(Pages.tone(set.darkPages))
 
     var shown by remember { mutableStateOf<Shown?>(null) }
@@ -152,8 +160,14 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     // it comes from where it was touched, and goes back to its place among the books being read
     var home by remember { mutableStateOf(false) }; var back by remember { mutableStateOf<Rect?>(null) }
     // open like a hard cover, then the first time the book is on show is a visit worth keeping
-    LaunchedEffect(shown != null) { if (shown != null && open.value < 1f) { onCovering(false); open.animateTo(1f, tween(1500, easing = FastOutSlowInEasing)); onCovering(true); settle(at, false); model.began(book) } }
-    fun close() { if (open.isRunning && open.targetValue == 0f) return; finishNow(); controls = false; onCovering(false); back = model.standing[book.id]?.invoke()?.takeIf { it.width > 20 && it.height > 20 }; home = back != null; scope.launch { open.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)); model.closeBook() } }
+    // it comes to the reader at once, whatever its pages are doing; the cover opens as soon as there is a page to see
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (open.value >= 1f) return@LaunchedEffect; onCovering(false); open.animateTo(.40f, tween(640, easing = FastOutSlowInEasing))
+        if (shown == null) { val note = launch { delay(500); slow = true }; snapshotFlow { shown }.first { it != null }; note.cancel(); slow = false }
+        open.animateTo(1f, tween(880, easing = FastOutSlowInEasing)); onCovering(true); model.away = true; settle(at, false); model.began(book)
+    }
+    fun close() { if (open.isRunning && open.targetValue == 0f) return; finishNow(); controls = false; onCovering(false); back = model.standing[book.id]?.invoke()?.takeIf { it.width > 20 && it.height > 20 }; home = back != null; if (home) model.away = true; scope.launch { open.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)); model.closeBook() } }
     BackHandler { if (pick != null) drop() else if (controls) controls = false else close() }
 
     // time only counts while the app is in front and pages are being turned
@@ -230,7 +244,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                 // the whole book, from its place on the shelf to the page it opens on
                 val to = Rect(Offset(if (rtl) 0f else (W - pw).toFloat(), 0f), Size(pw.toFloat(), H.toFloat())); val (wide, thick) = remember(book.id) { shapeOf(book) }
                 val fh = minOf(H * .8f, pw * .8f / wide); val at0 = Offset(W / 2f, H / 2f); val held = Rect(at0 - Offset(fh * wide / 2, fh / 2), Size(fh * wide, fh))
-                val ch = fh.roundToInt(); val cw = (fh * wide).roundToInt(); val ct = (fh * thick).roundToInt(); val front = picture("${book.look}c$cw×$ch") { cover(book, cw, ch) }; val back = picture("${book.look}s$ct×$ch") { cover(book, cw, ch, ct) }; val solid = remember { Solid(rtl) }; val shade = remember { Shade() }; val show = LocalLook.current
+                val ch = fh.roundToInt(); val cw = (fh * wide).roundToInt(); val ct = (fh * thick).roundToInt(); val front = picture("${book.look}c$cw×$ch") { cover(book, cw, ch) } ?: LocalPictures.current.like("${book.look}c")?.asImageBitmap(); val back = picture("${book.look}s$ct×$ch") { cover(book, cw, ch, ct) } ?: LocalPictures.current.like("${book.look}s")?.asImageBitmap(); val solid = remember { Solid(rtl) }; val shade = remember { Shade() }; val show = LocalLook.current
                 Canvas(Modifier.fillMaxSize()) {
                     val c = drawContext.canvas.nativeCanvas; fun mix(a: Float, b: Float, q: Float) = a + (b - a) * q
                     if (swing <= 0f) {
@@ -247,6 +261,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                 }
             }
         }
+        if (slow && failed == null && k < .5f) Words("Opening…", 17.sp, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 108.dp).sheet(22.dp, depth = 22.dp, blur = 3.dp).padding(horizontal = 20.dp, vertical = 10.dp), weight = FontWeight.SemiBold)
         failed?.let { Column(Modifier.fillMaxSize().background(LocalLook.current.solid).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) { Words(it, 18.sp, align = TextAlign.Center); Spacer(Modifier.height(20.dp)); MainButton("Back to the library") { model.closeBook() } } }
 
         CompositionLocalProvider(LocalBackdrop provides backdrop, LocalLook provides LocalLook.current.at(if (set.darkPages) 1f else 0f)) {
@@ -256,7 +271,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                 kept?.takeIf { it.rects.isNotEmpty() }?.let { w -> val dx = if (two && (w.page > at) != rtl) (W - pw).toFloat() else 0f; val box = Rect(w.rects.minOf { it.left } + dx, w.rects.minOf { it.top }, w.rects.maxOf { it.right } + dx, w.rects.maxOf { it.bottom })
                     key(w.page, w.from, w.rects.first()) { WordPop(box, w.text, w.old?.color, w.from >= 0, model.dictionary, keptAsked, { asked = it; model.looked(app.bookworm.data.Dictionary.tidy(it).ifEmpty { it }) },
                         { pen -> model.highlight(book, app.bookworm.data.Highlight(w.old?.from ?: w.from, w.old?.to ?: w.to, pen, w.text, java.time.LocalDate.now().toEpochDay())); drop() }, { w.old?.let { model.unlight(book.id, it) }; drop() },
-                        { clip.setText(androidx.compose.ui.text.AnnotatedString(w.text)); if (android.os.Build.VERSION.SDK_INT < 33) model.message = "Copied."; drop() }, ::drop) { drop(); strayed = false; shown?.pages?.let { p -> if (w.from >= 0) tell.start(book, w.from, null) else tell.start(book, p.positionOf(w.page), w.spot.coerceAtLeast(0)) } } } }
+                        { clip.setText(androidx.compose.ui.text.AnnotatedString(w.text)); if (android.os.Build.VERSION.SDK_INT < 33) model.message = "Copied."; drop() }, ::drop) { drop(); strayed = false; shown?.pages?.let { p -> if (w.from >= 0) tell.start(book, w.from, null, app.bookworm.voice.Aim.Word) else tell.start(book, p.positionOf(w.page), w.spot.coerceAtLeast(0), app.bookworm.voice.Aim.Word) } } } }
             }
             AnimatedVisibility(controls && failed == null, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
                 Row(Modifier.padding(top = top + 10.dp, start = 14.dp, end = 14.dp).widthIn(max = 820.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {

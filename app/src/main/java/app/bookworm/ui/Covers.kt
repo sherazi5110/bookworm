@@ -95,6 +95,8 @@ class Pictures(private val context: Context) {
     private fun source(id: Int): Bitmap = synchronized(sources) { sources.get(id) } ?: calm(id, BitmapFactory.decodeResource(context.resources, id, BitmapFactory.Options().apply { inScaled = false })).also { synchronized(sources) { sources.put(id, it) } }
 
     fun cached(key: String): Bitmap? = cache.get(key)
+    /** The largest ready picture of the same thing in another size, to show until the right one is drawn. [start] is all of its name but the size. */
+    fun like(start: String): Bitmap? = cache.snapshot().entries.filter { it.key.startsWith(start) }.maxByOrNull { it.value.width }?.value
     suspend fun make(key: String, draw: () -> Bitmap?): Bitmap? = cache.get(key) ?: withContext(Dispatchers.Default) { gate.withPermit { cache.get(key) ?: draw()?.also { it.prepareToDraw(); cache.put(key, it) } } }
 
     fun resource(id: Int, width: Int): Bitmap = source(id).let { if (it.width <= width) it else Bitmap.createScaledBitmap(it, width, (width.toFloat() * it.height / it.width).roundToInt(), true) }

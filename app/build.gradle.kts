@@ -11,8 +11,8 @@ android {
         applicationId = "app.bookworm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.1"
+        versionCode = 8
+        versionName = "0.7"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Our own key makes each new build install over the last one. It is not in the public project; without it, Android's debug key signs.

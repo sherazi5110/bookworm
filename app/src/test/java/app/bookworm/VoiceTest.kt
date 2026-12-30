@@ -165,6 +165,72 @@ class VoiceTest {
         }
     }
 
+    private fun page(vararg rows: Triple<String, Float, Float>) = rows.flatMapIndexed { i, (t, y, h) -> val w = t.split(' '); val half = t.length * .008f; w.mapIndexed { k, x -> Word(x, android.graphics.RectF(.5f - half + 2 * half * k / w.size, y, .5f - half + 2 * half * (k + 1) / w.size, y + h), i, i) } }
+    private val prose = Array(12) { Triple("This is line $it of the text and it goes on for a while", .16f + it * .055f, .03f) }
+
+    @Test fun `what is printed around the text is left out`() {
+        val a = page(Triple("The Long Road", .05f, .03f), *prose, Triple("Chapter Two", .93f, .03f)); val b = page(Triple("The Long Rood", .05f, .03f), *prose, Triple("Chapter Two", .93f, .03f)); val near = Sift.edges(b)
+        val w = PageWords(a, near); assertTrue(w.text, w.text.startsWith("This is line 0")); assertTrue(w.text, w.text.trimEnd().endsWith("for a while")); assertTrue("switched off, all is read", PageWords(a, null, false).text.let { "Long Road" in it && "Chapter Two" in it })
+        // page numbers in a corner go; a heading that only this page has stays, and so does the first line of the text
+        val c = PageWords(page(Triple("47", .04f, .02f), *prose, Triple("48", .95f, .02f)), emptyList()).text; assertFalse(c, "47" in c || "48" in c); val d = PageWords(page(Triple("The Storm Begins", .06f, .04f), *prose), near).text; assertTrue(d, d.startsWith("The Storm Begins")); assertEquals(12, PageWords(page(*prose), near).text.windowed(12).count { it == "This is line" })
+        assertTrue(Sift.alike(Sift.plain("کلیاتِ اِقبال"), Sift.plain("كليات اقبال")) > .99f)
+    }
+
+    @Test fun `front pages are known for what they are`() {
+        assertEquals(Sort.Front, Sift.page("The Long Road\nA. Writer", 0, 200)); assertEquals(Sort.Front, Sift.page("First published 1990\nAll rights reserved\nISBN 969-416-000-6", 3, 200)); assertEquals(Sort.Front, Sift.page("کلیات اقبال\nاردو\nاقبال اکادمی پاکستان، لاہور", 3, 750))
+        assertEquals(Sort.Lists, Sift.page("Contents\nThe Road 7\nThe Hill 19\nThe Sea 40", 5, 200)); assertEquals(Sort.Lists, Sift.page("فہرست\nبانگ درا\n۱۷\nبال جبریل\n۳۲۱", 15, 750)); assertEquals(Sort.Body, Sift.page("It was a cold morning in 1920 and nobody spoke. ".repeat(20), 9, 200)); assertEquals(Sort.Body, Sift.page("The end.", 120, 200))
+        assertEquals(Sort.Lists, Sift.chapter("Contents", "x", 1, 30)); assertEquals(Sort.Before, Sift.chapter("Introduction by the editor", "Long ago", 2, 30)); assertEquals(Sort.Before, Sift.chapter("پیش لفظ", "", 2, 30)); assertEquals(Sort.Body, Sift.chapter("Chapter 1", "It was a cold morning. ".repeat(200), 2, 30)); assertEquals(Sort.Body, Sift.chapter("Introductions", "They met. ".repeat(300), 20, 30))
+    }
+
+    @Test fun `poems are recited and prose is not`() {
+        val poem = "شمع اور شاعر\nہزاروں خواہشیں ایسی کہ ہر خواہش پہ دم نکلے\nبہت نکلے مرے ارمان لیکن پھر بھی کم نکلے\nڈرے کیوں میرا قاتل کیا رہے گا اس کی گردن پر\nوہ خوں جو چشم تر سے عمر بھر یوں دم بہ دم نکلے"
+        val p = Speech.cut(poem, "ur", 0, true); assertEquals(5, p.size); assertNull("the heading is no verse", p[0].verse); assertEquals(listOf(true, false, true, false), p.drop(1).map { it.verse!!.first }); assertEquals(listOf(.5f, 1.25f, .5f, 2.1f), p.drop(1).map { it.rest }); assertTrue(p[1].say, p[1].say.endsWith("،")); assertTrue(p[2].say, p[2].say.endsWith("۔")); assertTrue("a breath where the thought turns: ${p[1].say}", "ایسی، کہ" in p[1].say); assertTrue(p.drop(1).all { it.verse!!.pace < .95f }); assertTrue(p.zipWithNext().drop(1).all { (a, b) -> a.verse!!.pace != b.verse!!.pace })
+        for (x in p) assertTrue(x.say.filter { it.isLetter() } in Speech.say(poem.substring(x.from, x.to), "ur").filter { it.isLetter() }); assertTrue(Speech.cut(poem, "ur").all { it.verse == null })
+        val prose = "It was late. The road was long and the night was cold.\nHe walked on and did not look back.\n“Who is there?”\n“A friend.”\nNobody spoke after that.\nThe old man closed the door and went to bed without a word to anybody in the house at all."; assertTrue(Speech.cut(prose, "en", 0, true).all { it.verse == null })
+        val s = Recital.settle(Sound(ShortArray(1000) { 10000 }, 1000), Verse(false, true, .9f)); assertEquals(10000, s.data[600].toInt()); assertTrue(s.data[999] in 6900..7100)
+    }
+
+    @Test fun `pages the reader does not want are passed over`() {
+        val b = Book("sk", "Pages", "", "Mine", 0, Format.PDF, 8, 148, 210); val scope = CoroutineScope(Dispatchers.Main); var set = Settings(voices = mapOf("en" to DEVICE), music = Narrator.NONE); var out = listOf(5..6)
+        fun pages(b: Book) = object : Tale(b) { override val parts = 9; override fun find(position: Int) = position to 0; override fun place(part: Int, at: Int) = part; override fun done(part: Int, at: Int) = (part + 1) / 9f; override fun text(part: Int) = Telling("This is page number $part of the book."); override fun sample() = "This is a book in plain English words and it is read aloud."; override fun sort(part: Int) = when (part) { 0 -> Sort.Front; 1 -> Sort.Lists; 2 -> Sort.Before; else -> Sort.Body } }
+        fun run(from: Int = 0): String { val said = java.util.Collections.synchronizedList(ArrayList<String>()); var over = false; val n = Narrator(app, Voices(app, scope), scope, { set }, object : Engine { override suspend fun say(text: String, lang: String, voice: Voice): Sound { said += text; return Sound(ShortArray(400), 20000) }; override fun close() {} }, Tape(), { _, x -> pages(x) })
+            n.skips = { out }; n.listener = object : Listener { override fun heard(book: Book, position: Int, within: Int, done: Float, letters: Int) {}; override fun listened(book: Book, seconds: Int) {}; override fun ended(book: Book) { over = true } }; n.start(b, from); until("the end") { over }; n.stop(); return Regex("page number (\\w+)").findAll(said.joinToString(" ")).joinToString(" ") { it.groupValues[1] } }
+        val a = run(); assertEquals(a, 5, a.split(' ').size); assertTrue(a, a.startsWith("2") || a.startsWith("two")); set = set.copy(skipBefore = true); assertEquals(4, run().split(' ').size); set = set.copy(skim = false, skipBefore = false); assertEquals(7, run().split(' ').size); out = emptyList(); assertEquals(9, run().split(' ').size)
+        out = listOf(0..8); assertEquals("if all is left out, all is read", 9, run().split(' ').size)
+    }
+
+    @Test fun `the small Urdu voice gets letters it knows`() {
+        assertEquals("کلیات اقبال، نیا جملہ۔", Nawa.letters("كلياتِ اِقبال ؛ نيا «جملہ» .")); assertEquals("", Nawa.letters("abc 12"))
+    }
+
+    /** The new Urdu voices, with their files. Only that they speak, and how fast. */
+    @Test fun `new Urdu voices speak`() {
+        val packs = System.getProperty("packs")?.let(::File)?.takeIf { File(it, "nawa").exists() } ?: return; val voices = Voices(app, CoroutineScope(Dispatchers.Main))
+        for (id in listOf("nawa", "fasih")) { val k = PACKS.first { it.id == id }; for (p in k.parts) voices.file(k, p).let { t -> t.parentFile!!.mkdirs(); File(packs, "$id/${p.name}").copyTo(t, true) } }
+        voices.look(); val e = Engines(app, voices); val l = Narrator.SAMPLES.getValue("ur")
+        runBlocking { for (id in listOf("nawa-0", "fasih", "nawa-1", "fasih")) { val v = VOICES.first { it.id == id }; assertTrue(id, voices.has(v)); val t = System.nanoTime(); val s = e.say(Speech.say(l, "ur"), "ur", v); println("AWARD voice $id ${s.rate} ${s.seconds} s in ${(System.nanoTime() - t) / 1e9}"); assertTrue("$id ${s.seconds}", s.seconds in 2.5f..18f); assertEquals(22050, s.rate); val slow = e.say(Speech.say(l, "ur"), "ur", v.slow(.8f)); assertTrue("$id slower", slow.seconds > s.seconds * 1.08f) } }
+        e.close()
+    }
+
+    /** What is left out of the pages of a real book, and how its poems are said, with HEADS a folder of what was seen. */
+    @Test fun `a real book is sorted`() {
+        val dir = File(System.getenv("HEADS") ?: return); val all = dir.listFiles { x -> x.name.endsWith(".json") }!!.associate { f -> f.name.filter(Char::isDigit).toInt() - 1 to org.json.JSONArray(f.readText()).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { w -> Word(w.getString(0), android.graphics.RectF(w.getDouble(1).toFloat(), w.getDouble(2).toFloat(), w.getDouble(3).toFloat(), w.getDouble(4).toFloat()), w.getInt(5), w.getInt(6)) } } } }.toSortedMap()
+        for ((n, l) in all) { val w = PageWords(l, listOfNotNull(all[n + 1], all[n - 1]).flatMap { Sift.edges(it) }); val gone = l.groupBy { it.line }.values.filter { r -> r.none { x -> w.spots.any { it.third == x.box } } }.map { r -> r.joinToString(" ") { it.text } }
+            // a finger on any word of the page finds the same word in what is read aloud
+            val whole = PageWords(l); var same = 0; var kept = 0; for (s in whole.spots) if (w.spots.any { it.third == s.third }) { kept++; val at = Print.near(whole, w, s.first); if (w.text.startsWith(whole.text.substring(s.first, s.second), at) || w.spots.any { it.first == at && it.third == s.third }) same++ }
+            println("AWARD ${n + 1} words found $same of $kept"); assertEquals(kept, same)
+            println("AWARD ${n + 1} ${Sift.page(w.text, n, 758)} OUT $gone FIRST ${w.text.lines().first().take(50)} LAST ${w.text.lines().last().take(40)}")
+            if (n == 71 || n == 200 || n == 8) for (p in Speech.cut(w.text, "ur", 0, true)) println("AWARD    ${p.verse?.let { if (it.first) "1" else if (it.last) "END" else "2" } ?: "-"} ${p.rest} ${p.say}") }
+    }
+
+    /** Writes down what is seen on the pages of a real book, with HEADS a folder of them. */
+    @Test fun `pages are written down`() {
+        val dir = File(System.getenv("HEADS") ?: return); val at = File(dir.parentFile, "app/scribe"); val todo = dir.listFiles { x -> x.name.endsWith(".png") && !File(dir, x.name + ".json").exists() }!!.sorted(); val end = System.currentTimeMillis() + 75_000
+        Scribe(File(at, "lines.onnx"), File(at, "ur.onnx"), File(at, "ur.json"), File(at, "ur.tsv.gz")).use { s -> for (f in todo) { if (System.currentTimeMillis() > end) break
+            val im = android.graphics.BitmapFactory.decodeFile(f.path); val w = im.width; val h = im.height; val px = IntArray(w * h); im.getPixels(px, 0, w, 0, 0, w, h); val l = s.read(FloatArray(w * h) { (px[it] and 255).toFloat() }, w, h)
+            File(dir, f.name + ".json").writeText(org.json.JSONArray(l.map { x -> org.json.JSONArray(listOf(x.text, x.box.left.toDouble(), x.box.top.toDouble(), x.box.right.toDouble(), x.box.bottom.toDouble(), x.line, x.block)) }).toString()) } }
+    }
+
     @Test fun `real voices speak`() {
         val packs = System.getProperty("packs")?.let(::File) ?: return; val out = File(System.getProperty("shots")!!); val voices = Voices(app, CoroutineScope(Dispatchers.Main))
         for (k in PACKS) for (p in k.parts) { val from = File(packs, "${k.id}/${p.name.substringAfterLast('/')}"); if (from.exists()) voices.file(k, p).let { t -> t.parentFile!!.mkdirs(); if (!t.exists()) from.canonicalFile.copyTo(t) } }

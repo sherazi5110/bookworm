@@ -28,6 +28,17 @@ fun answers(picture: ByteArray, asked: MutableList<String> = ArrayList()): (Stri
 class LookUpTest {
     private val app = ApplicationProvider.getApplicationContext<android.content.Context>()
 
+    @Test fun `books find their section`() {
+        fun s(t: String, a: String = "", subjects: List<String> = emptyList(), about: String = "", text: String = "", rtl: Boolean = false) = Sorter.section(t, a, Facts(subjects = subjects, about = about), text, Format.EPUB, rtl)
+        for ((want, got) in listOf(
+            "Plays" to s("The Complete Works of William Shakespeare", "William Shakespeare"), "Plays" to s("The Complete Works of William Shakespeare"), "Art" to s("Gottfried Bammes Der Nackte Mensch"), "Art" to s("Stonehouses Anatomy Note", "", listOf("Anatomy, Artistic", "Figure drawing")), "Art" to s("Stonehouses Anatomy Note"),
+            "Eastern" to s("kulliyat e Iqbal", rtl = true), "Eastern" to s("بانگ درا"), "Novels" to s("Emma", "Jane Austen", listOf("Fiction", "Young women", "England")), "Mystery" to s("The Hound of the Baskervilles", "Arthur Conan Doyle", listOf("Fiction", "Detective and mystery stories")), "Mystery" to s("The Murder at the Vicarage"),
+            "Adventure" to s("Treasure Island", "Robert Louis Stevenson", listOf("Fiction", "Pirates", "Adventure stories")), "Fantasy" to s("The War of the Worlds", "H. G. Wells", listOf("Science fiction", "Fiction")), "Children’s" to s("The Tale of Peter Rabbit", "Beatrix Potter", listOf("Juvenile fiction", "Rabbits")), "Science" to s("On the Origin of Species", "Charles Darwin", listOf("Evolution (Biology)")), "Science" to s("Linear Algebra Done Right"),
+            "Ideas" to s("Meditations", "Marcus Aurelius"), "Ideas" to s("Thinking, Fast and Slow", "Daniel Kahneman", listOf("Psychology", "Decision making")), "History" to s("The History of the Decline and Fall of the Roman Empire", "Edward Gibbon"), "Biography" to s("Steve Jobs", "Walter Isaacson", listOf("Biography", "Computer engineers")), "Poetry" to s("Leaves of Grass", "Walt Whitman"), "Fantasy" to s("Dracula", "Bram Stoker", listOf("Horror", "Vampires", "Fiction")),
+            null to s("scan0001"), null to s("Notes", text = "Some plain words about nothing at all. ".repeat(40)),
+            "Novels" to s("Untitled 7", text = "“Where are you going?” she said. He stopped by the door and looked at her. “Home,” he replied. The rain had not ended. ".repeat(30)))) assertEquals(want, got)
+    }
+
     @Test fun `file names are taken apart`() {
         fun t(f: String, title: String, author: String, isbn: String = "") { val c = Clues.name(f); assertEquals(f, title to author, c.title to c.author); assertEquals(f, isbn, c.isbn) }
         t("Emma", "Emma", ""); t("Emma - Jane Austen", "Emma", "Jane Austen"); t("Emma_-_Jane_Austen_(1815)", "Emma", "Jane Austen"); t("The Great Gatsby by F. Scott Fitzgerald", "The Great Gatsby", "F. Scott Fitzgerald")

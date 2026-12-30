@@ -12,7 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-enum class Kind { Story, Kokoro, Persian, Urdu, Letters, Scribe, Music }
+enum class Kind { Story, Kokoro, Persian, Urdu, Nawa, Piper, Letters, Scribe, Music }
 
 /** One file of a pack. A name with a folder in it is shared between packs. [sha] says whether it arrived whole. */
 class Part(val name: String, val url: String, val bytes: Long, val sha: String)
@@ -21,7 +21,7 @@ class Part(val name: String, val url: String, val bytes: Long, val sha: String)
 class Pack(val id: String, val name: String, val note: String, val kind: Kind, val langs: Set<String>, val parts: List<Part>) { val bytes = parts.sumOf { it.bytes } }
 
 /** Someone who can read aloud. [pace] and [tone] make a voice slower or deeper than it was recorded. */
-class Voice(val id: String, val name: String, val note: String, val pack: String, val n: Int, val langs: Set<String>, val pace: Float = 1f, val tone: Float = 1f)
+class Voice(val id: String, val name: String, val note: String, val pack: String, val n: Int, val langs: Set<String>, val pace: Float = 1f, val tone: Float = 1f) { fun slow(by: Float) = Voice(id, name, note, pack, n, langs, pace * by, tone) }
 
 /** Languages by their code, each written in its own letters. */
 val LANGUAGES = linkedMapOf("en" to "English", "fr" to "Français", "es" to "Español", "it" to "Italiano", "de" to "Deutsch", "pt" to "Português", "el" to "Ελληνικά", "ur" to "اردو", "hi" to "हिन्दी", "fa" to "فارسی", "ar" to "العربية", "zh" to "中文", "ja" to "日本語", "ko" to "한국어", "tr" to "Türkçe", "ru" to "Русский", "nl" to "Nederlands", "pl" to "Polski", "sv" to "Svenska", "da" to "Dansk", "fi" to "Suomi", "cs" to "Čeština", "hu" to "Magyar", "ro" to "Română", "uk" to "Українська", "bg" to "Български", "id" to "Bahasa Indonesia", "vi" to "Tiếng Việt")
@@ -41,6 +41,8 @@ val PACKS: List<Pack> = run {
         Pack("heart", "Heart and friends", "Very natural English, and Chinese. Large, for fast devices", Kind.Kokoro, setOf("en", "zh"), listOf(
             Part("model.onnx", "$k/model.onnx", 325560556, "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"), Part("voices.bin", "$k/voices.bin", 28200960, "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"), Part("tokens.txt", "$k/tokens.txt", 687, "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"),
             Part("lexicon-us-en.txt", "$k/lexicon-us-en.txt", 5956885, "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"), Part("lexicon-gb-en.txt", "$k/lexicon-gb-en.txt", 6366635, "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7"), Part("lexicon-zh.txt", "$k/lexicon-zh.txt", 2367843, "5d099518aaa253253f4d65ea4a7d09cda204102fa2a44f929babc2ec3da3725c"))),
+        Pack("nawa", "Mehr and Kamal", "Clear Urdu, a small download", Kind.Nawa, setOf("ur"), listOf(Part("nawa_fp32.onnx", "$HUB/mahwizzzz/Nawa-TTS/resolve/257e15bd77f8ee0eef8ee1597c99b3612c65eb23/nawa_fp32.onnx", 20321168, "570d0997ba9d45313c318c5b677af4e36352b072369a39fee753822b3e295aa5"))),
+        Pack("fasih", "Fasih", "Urdu man, a recorded reader", Kind.Piper, setOf("ur"), listOf(Part("model.onnx", "$HUB/IhorShevchuk/piper-voice-ur-fasih/resolve/34436ca6cd529d3a49a80fb09d5cc2430475c0d8/ur_PK-fasih-medium-model.onnx", 64832023, "dd90575d8729222b1a90b3fc7137118588f7e3c89c41e4b88dfc8e4194313522"))),
         urdu("zara", "Zara", "Urdu woman", "urdu-matcha-tts-female", "3bbe26aee927294c03ecb98d497db31d7c4f9c4e", "8b8ce91c93365823b067ec61a7453f017092306f340dc222262bd9ba7deb9f26"),
         urdu("ahsan", "Ahsan", "Urdu man", "urdu-matcha-tts", "d2201d251bf13bc461e7ef88ba889aa780246ee4", "5d0fc22d9dac9b985e0b3a6e6e867b697997d73e790a65f4485c4ca4e231d88e"),
         persian("khadijah", "Khadijah", "Persian woman", "951717484f856d26493eeadf4292604772d514a3", "f787627c08c782fc47b7d3a8131cfa25e58eb3a9de117a39723f36cab9c682bc"),
@@ -53,7 +55,7 @@ val VOICES: List<Voice> = run {
     listOf("Clara" to "Woman, soft", "Sofia" to "Woman, bright", "Nora" to "Woman, clear", "Iris" to "Woman, light", "Elena" to "Woman, low", "Leo" to "Young man", "Victor" to "Man, deep", "Adam" to "Man, calm", "Daniel" to "Man, friendly", "Henry" to "Older man, deep").mapIndexed { i, (n, d) -> Voice("story-$i", n, d, "story", i, many) } +
         listOf(Voice("heart-heart", "Heart", "Woman, warm", "heart", 3, setOf("en")), Voice("heart-emma", "Emma", "British woman", "heart", 21, setOf("en")), Voice("heart-michael", "Michael", "Man", "heart", 16, setOf("en")), Voice("heart-george", "George", "British man", "heart", 26, setOf("en")),
             Voice("heart-grandfather", "Grandfather", "Old man, deep and slow", "heart", 26, setOf("en"), .94f, .9f), Voice("heart-santa", "Old storyteller", "Old man", "heart", 19, setOf("en")), Voice("heart-xiaoxiao", "晓晓", "Chinese woman", "heart", 47, setOf("zh")), Voice("heart-yunxi", "云希", "Chinese man", "heart", 50, setOf("zh"))) +
-        listOf(Voice("zara", "Zara", "Urdu woman", "zara", 0, setOf("ur")), Voice("ahsan", "Ahsan", "Urdu man", "ahsan", 0, setOf("ur")), Voice("khadijah", "Khadijah", "Persian woman", "khadijah", 0, setOf("fa")), Voice("musa", "Musa", "Persian man", "musa", 0, setOf("fa")))
+        listOf(Voice("nawa-0", "Mehr", "Urdu woman, clear", "nawa", 0, setOf("ur")), Voice("nawa-1", "Kamal", "Urdu man, clear", "nawa", 1, setOf("ur")), Voice("fasih", "Fasih", "Urdu man, a recorded reader", "fasih", 0, setOf("ur")), Voice("zara", "Zara", "Urdu woman", "zara", 0, setOf("ur")), Voice("ahsan", "Ahsan", "Urdu man", "ahsan", 0, setOf("ur")), Voice("khadijah", "Khadijah", "Persian woman", "khadijah", 0, setOf("fa")), Voice("musa", "Musa", "Persian man", "musa", 0, setOf("fa")))
 }
 
 /** Letters for the text recogniser, one small file for each language. */
@@ -74,7 +76,7 @@ const val HOME = "https://raw.githubusercontent.com/sherazi5110/bookworm-voices/
 const val PIECE = 90_000_000L
 /** Where Bookworm's own copy of a file is, piece by piece; nothing for what it has no copy of. */
 fun copies(pack: Pack, p: Part, piece: Long = PIECE): List<String> {
-    if (pack.kind !in setOf(Kind.Story, Kind.Kokoro, Kind.Urdu, Kind.Persian)) return emptyList()
+    if (pack.kind !in setOf(Kind.Story, Kind.Kokoro, Kind.Urdu, Kind.Persian, Kind.Nawa, Kind.Piper)) return emptyList()
     val n = "$HOME/" + if ('/' in p.name) p.name.substringAfter('/') else if (pack.kind == Kind.Persian && p.name == "tokens.txt") "persian-tokens.txt" else "${pack.id}-${p.name}"
     return if (p.bytes <= piece) listOf(n) else (0..(p.bytes - 1) / piece).map { "$n.$it" }
 }

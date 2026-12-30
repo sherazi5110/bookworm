@@ -25,6 +25,14 @@ abstract class Tale(val book: Book) : Closeable {
     open fun boxes(part: Int, from: Int, to: Int): List<Pair<Int, RectF>> = emptyList()
     /** Its pages are pictures, with no words in the file to tell the language by. */
     open val pictures: Boolean get() = false
+    /** The reader has put a finger on a word of [part]: where that is in its text. */
+    open fun near(part: Int, at: Int) = at
+    /** Leave out page numbers and running titles. */
+    open var bare = true
+    /** What a part is for. */
+    open fun sort(part: Int): Sort = Sort.Body
+    /** The names of the parts, if they have any. */
+    open val names: List<String> get() = emptyList()
     /** The language to look for in pages that are pictures. */
     var lang = "en"
     override fun close() {}
@@ -39,6 +47,8 @@ class TextTale(book: Book, private val chapters: List<Chapter>) : Tale(book) {
     override fun place(part: Int, at: Int) = starts[part] + at
     override fun done(part: Int, at: Int) = (starts[part] + at).toFloat() / starts.last().coerceAtLeast(1)
     override fun text(part: Int) = Telling(texts[part], chapters[part].title.length)
+    override fun sort(part: Int) = Sift.chapter(chapters[part].title, texts[part], part, parts)
+    override val names get() = chapters.map { it.title.ifBlank { it.body.trimStart().substringBefore('\n').take(48) } }
     // the middle of a book says more about it than its title page
     override fun sample() = (texts.drop(texts.size / 10).take(3) + texts.drop(texts.size / 2).take(2)).joinToString(" ") { it.take(8000) }
 }
@@ -50,12 +60,14 @@ class PageTale(context: Context, book: Book) : Tale(book) {
     override fun find(position: Int) = position.coerceIn(0, (parts - 1).coerceAtLeast(0)) to 0
     override fun place(part: Int, at: Int) = part
     override fun done(part: Int, at: Int) = part.toFloat() / parts.coerceAtLeast(1)
-    private fun own(page: Int) = print.words(page, lang).text
+    private fun own(page: Int) = print.told(page, lang, bare).text
+    override fun sort(part: Int) = Sift.page(own(part), part, parts)
+    override fun near(part: Int, at: Int) = print.near(part, lang, bare, at)
 
     private fun open(t: String) = t.isNotEmpty() && t.trimEnd().last().let { it.isLetterOrDigit() || it in ",;:-—–،؛" }
     /** How much of a page belongs to a sentence begun on the page before it. */
     private fun head(page: Int): Int {
-        if (page !in 1 until parts || !open(own(page - 1))) return 0; val t = own(page); val end = t.indexOf('\n').let { if (it < 0) t.length else it }.coerceAtMost(400)
+        if (page !in 1 until parts || !open(own(page - 1)) || Recital.of(own(page - 1).split('\n')).last() != null) return 0; val t = own(page); val end = t.indexOf('\n').let { if (it < 0) t.length else it }.coerceAtMost(400)
         if (t.isEmpty() || t.first().isUpperCase() && own(page - 1).trimEnd().last() !in ",;") return 0
         for (i in 0 until end) if (t[i] in ".!?۔؟।。！？" && (i + 1 >= t.length || t[i + 1].isWhitespace() || t[i + 1] in "\"'”’»")) return (i + 1).let { var j = it; while (j < t.length && t[j] in "\"'”’»") j++; j }
         return 0
@@ -64,10 +76,10 @@ class PageTale(context: Context, book: Book) : Tale(book) {
     override fun sample() = listOf(parts / 3, parts / 3 + 1, parts / 2, parts / 2 + 1, 1, 0).filter { it in 0 until parts }.distinct().joinToString(" ") { print.own(it) }
     override val pictures by lazy { sample().count { it.isLetter() } < 60 }
     override fun boxes(part: Int, from: Int, to: Int): List<Pair<Int, RectF>> {
-        val size = own(part).trimEnd().removeSuffix("-").length; val out = print.words(part, lang).boxes(from, to).map { part to it }
-        return if (to > size + 1 && part + 1 < parts) out + print.words(part + 1, lang).boxes((from - size - 1).coerceAtLeast(0), to - size - 1).map { part + 1 to it } else out
+        val size = own(part).trimEnd().removeSuffix("-").length; val out = print.told(part, lang, bare).boxes(from, to).map { part to it }
+        return if (to > size + 1 && part + 1 < parts) out + print.told(part + 1, lang, bare).boxes((from - size - 1).coerceAtLeast(0), to - size - 1).map { part + 1 to it } else out
     }
     override fun close() = print.close()
 }
 
-fun tale(context: Context, book: Book): Tale = if (book.format == Format.PDF || book.format == Format.CBZ) PageTale(context, book) else TextTale(book, app.bookworm.reader.Pages.split(app.bookworm.data.Importer.text(book)))
+fun tale(context: Context, book: Book): Tale = if (book.format == Format.PDF || book.format == Format.CBZ) PageTale(context, book) else TextTale(book, app.bookworm.reader.Shelved.text(context, book))

@@ -28,13 +28,18 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
     /** How carefully the storytellers speak; fewer steps on a slow device, so that the next sentence is always ready in time. */
     private var steps = 8; private var pace = 0f
 
+    private var nawa: Nawa? = null
+
     override suspend fun say(text: String, lang: String, voice: Voice): Sound {
         if (voice.id == DEVICE) return device(text, lang)
-        val pack = voices.pack(voice.pack); val t = load(pack, voice); val began = System.nanoTime()
+        val pack = voices.pack(voice.pack)
+        if (pack.kind == Kind.Nawa) { if (nawa == null) { close(); nawa = Nawa(voices.file(pack, pack.parts[0])) }; return nawa!!.say(text, voice.n, .92f * voice.pace) }
+        val t = load(pack, voice); val began = System.nanoTime()
         val a = when (pack.kind) {
             Kind.Story -> t.generateWithConfig(text, GenerationConfig(sid = voice.n, speed = .95f * voice.pace, numSteps = steps, silenceScale = .2f, extra = mapOf("lang" to lang)))
             Kind.Urdu -> t.generate(text.replace(' ', '␣'), 0, .92f * voice.pace)
             Kind.Persian -> t.generate(text, 0, .9f * voice.pace)
+            Kind.Piper -> t.generate(text, 0, .94f * voice.pace)
             else -> t.generate(text, voice.n, .92f * voice.pace)
         }
         if (a.samples.isEmpty()) throw IOException("Nothing was said")
@@ -51,7 +56,8 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
             Kind.Kokoro -> OfflineTtsModelConfig(kokoro = OfflineTtsKokoroModelConfig(model = f("model.onnx"), voices = f("voices.bin"), tokens = f("tokens.txt"), dataDir = sounds(), lexicon = f(if (british) "lexicon-gb-en.txt" else "lexicon-us-en.txt") + "," + f("lexicon-zh.txt")))
             Kind.Persian -> OfflineTtsModelConfig(matcha = OfflineTtsMatchaModelConfig(acousticModel = f("model.onnx"), vocoder = f("vocos22.onnx"), tokens = f("tokens.txt"), dataDir = sounds(), noiseScale = .6f))
             Kind.Urdu -> { label(File(f("matcha_tts.onnx")), pack.parts[0].bytes); OfflineTtsModelConfig(matcha = OfflineTtsMatchaModelConfig(acousticModel = f("matcha_tts.onnx"), vocoder = f("vocos22.onnx"), tokens = asset("urdu-tokens.txt"), lexicon = asset("urdu-lexicon.txt"), noiseScale = .6f)) }
-            Kind.Letters, Kind.Scribe, Kind.Music -> throw IllegalArgumentException()
+            Kind.Piper -> { val m = File(f("model.onnx")); label(m, pack.parts[0].bytes, PIPER); OfflineTtsModelConfig(vits = OfflineTtsVitsModelConfig(model = m.path, tokens = asset("piper-tokens.txt"), dataDir = sounds(), noiseScale = .5f, noiseScaleW = .7f)) }
+            Kind.Letters, Kind.Scribe, Kind.Music, Kind.Nawa -> throw IllegalArgumentException()
         }
         model.numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         return OfflineTts(null, OfflineTtsConfig(model = model)).also { tts = it; loaded = key }
@@ -67,7 +73,7 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
         copy("voice/espeak-ng-data", to); done.createNewFile(); return to.path
     }
 
-    override fun close() { tts?.release(); tts = null; loaded = "" }
+    override fun close() { tts?.release(); tts = null; loaded = ""; nawa?.close(); nawa = null }
     fun shut() { close(); device?.shutdown(); device = null }
 
     // ---- the device's own voice, written to a file and read back so that everything after it works the same ----
@@ -87,14 +93,17 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
          * The Urdu voices carry no label that says what they are, so one is added at the end of the file:
          * matcha-tts, 22,050 samples a second, one speaker, letters instead of sounds.
          */
-        val LABEL: ByteArray = run {
+        val LABEL: ByteArray = label(listOf("model_type" to "matcha-tts", "language" to "Urdu", "voice" to "ur", "sample_rate" to "22050", "n_speakers" to "1", "jieba" to "1", "has_espeak" to "0", "use_eos_bos" to "0", "pad_id" to "0", "version" to "1", "num_ode_steps" to "10"))
+        /** The same for a Piper voice. */
+        val PIPER: ByteArray = label(listOf("model_type" to "vits", "comment" to "piper", "language" to "Urdu", "voice" to "ur", "has_espeak" to "1", "n_speakers" to "1", "sample_rate" to "22050"))
+        private fun label(l: List<Pair<String, String>>): ByteArray {
             val o = java.io.ByteArrayOutputStream()
-            for ((k, v) in listOf("model_type" to "matcha-tts", "language" to "Urdu", "voice" to "ur", "sample_rate" to "22050", "n_speakers" to "1", "jieba" to "1", "has_espeak" to "0", "use_eos_bos" to "0", "pad_id" to "0", "version" to "1", "num_ode_steps" to "10")) {
+            for ((k, v) in l) {
                 val a = k.toByteArray(); val b = v.toByteArray(); o.write(0x72); o.write(a.size + b.size + 4); o.write(0x0a); o.write(a.size); o.write(a); o.write(0x12); o.write(b.size); o.write(b)
             }
-            o.toByteArray()
+            return o.toByteArray()
         }
-        fun label(f: File, bytes: Long) { if (f.length() == bytes + LABEL.size) return; RandomAccessFile(f, "rw").use { it.setLength(bytes); it.seek(bytes); it.write(LABEL) } }
+        fun label(f: File, bytes: Long, label: ByteArray = LABEL) { if (f.length() == bytes + label.size) return; RandomAccessFile(f, "rw").use { it.setLength(bytes); it.seek(bytes); it.write(label) } }
 
         /** Cuts the silence at both ends, brings every sentence to the same loudness and softens the edges, so that nothing clicks or jumps. */
         fun even(x: FloatArray, rate: Int): ShortArray {

@@ -28,13 +28,13 @@ import kotlin.math.roundToInt
 class Word(val text: String, val box: RectF, val line: Int, val block: Int)
 
 /** The words of a page that is drawn, not typeset by the app, put together again as running text. */
-class PageWords(words: List<Word>) {
+class PageWords(val raw: List<Word>, twins: Collection<String>? = null, bare: Boolean = true) {
     val text: String
     /** Where each word is in [text], and its box. */
     val spots: List<Triple<Int, Int, RectF>>
 
     init {
-        val b = StringBuilder(); val out = ArrayList<Triple<Int, Int, RectF>>(); val all = words.filter { it.text.isNotBlank() }; val lines = all.groupBy { it.line }; val tail = furniture(lines)
+        val b = StringBuilder(); val out = ArrayList<Triple<Int, Int, RectF>>(); val all = raw.filter { it.text.isNotBlank() }; val lines = all.groupBy { it.line }; val tail = if (!bare) emptySet() else if (twins == null) furniture(lines) else furniture(lines).filter { !Sift.heading(lines, it) } + Sift.around(lines, twins)
         var was: Word? = null
         for (w in all) {
             if (w.line in tail) continue; val p = was
@@ -105,6 +105,21 @@ class Print(private val context: Context, private val book: Book) : Closeable {
         }
     }
 
+    private val spoken = object : LinkedHashMap<Triple<Int, String, Boolean>, PageWords>(8, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Triple<Int, String, Boolean>, PageWords>) = size > 8 }
+    /** The words of a page as they are read aloud; if [bare], without what its neighbours show to be a running title. Slow, like [words]. */
+    fun told(page: Int, lang: String, bare: Boolean): PageWords {
+        val key = Triple(page, lang, bare); synchronized(spoken) { spoken[key] }?.let { return it }
+        val w = words(page, lang); if (!bare) return PageWords(w.raw, null, false).also { synchronized(spoken) { spoken[key] = it } }
+        val quick = synchronized(kept) { kept[page]?.first } == null // the file knows its own words, so more pages can be asked
+        val near = (if (quick) listOf(page + 1, page + 2, page - 1, page - 2) else listOf(page + 1, page - 1)).filter { it in 0 until count }.filter { it > page || quick || page == count - 1 || known(it) != null }
+        return PageWords(w.raw, near.flatMap { Sift.edges(words(it, lang).raw) }).also { synchronized(spoken) { spoken[key] = it } }
+    }
+
+    /** The place in what is read aloud of the word at [at] of what can be picked on the page. */
+    fun near(page: Int, lang: String, bare: Boolean, at: Int): Int {
+        return near(known(page) ?: return 0, told(page, lang, bare), at)
+    }
+
     // ---- the words a PDF knows itself ----
     private fun typed(page: Int): PageWords? {
         if (book.format != Format.PDF) return null
@@ -170,6 +185,11 @@ class Print(private val context: Context, private val book: Book) : Closeable {
 
     override fun close() = synchronized(this) { closed = true; doc?.close(); pdf?.close(); fd?.close(); zip?.close(); eye?.recycle(); scribe?.close(); scribe = null; doc = null; pdf = null; fd = null; zip = null; eye = null }
 
-    companion object { private val RIGHT = setOf("ur", "fa", "ar"); private fun lettersOf(lang: String) = LETTERS.firstOrNull { lang in it.langs } ?: LETTERS.first()
+    companion object {
+        fun near(all: PageWords, told: PageWords, at: Int): Int {
+            val box = all.spots.firstOrNull { it.second > at }?.third ?: return 0; val l = told.spots
+            return (l.firstOrNull { it.third == box } ?: l.minByOrNull { (_, _, r) -> kotlin.math.hypot(r.centerX() - box.centerX(), (r.centerY() - box.centerY()) * 3) })?.first ?: 0
+        }
+        private val RIGHT = setOf("ur", "fa", "ar"); private fun lettersOf(lang: String) = LETTERS.firstOrNull { lang in it.langs } ?: LETTERS.first()
         fun forget(context: Context, book: Book) { File(context.filesDir, "print/${book.id.hashCode().toUInt().toString(16)}").deleteRecursively() } }
 }
