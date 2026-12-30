@@ -2,6 +2,40 @@
 
 A book reader for Android phones and tablets: a glass library with solid books, pages that turn like paper, and a narrator that reads aloud.
 
+[![The library by day on a tablet and a phone](docs/library.jpg)](https://github.com/sherazi5110/bookworm/releases/latest/download/Bookworm.mp4)
+
+**[Download Bookworm (APK)](https://github.com/sherazi5110/bookworm/releases/latest/download/Bookworm.apk)** · [Watch the film](https://github.com/sherazi5110/bookworm/releases/latest/download/Bookworm.mp4)
+
+This is an early test version. Please try it and tell me how it is.
+
+## Try it
+
+1. You need a phone or tablet with Android 10 or newer.
+2. Open the APK on the device. Android asks once whether your browser may install apps; allow it.
+3. Add a book of your own. Free ones are at [Project Gutenberg](https://www.gutenberg.org) and [Standard Ebooks](https://standardebooks.org).
+4. For the natural voices, open Settings, Narrator and download one. After that it reads without the internet.
+
+Something is wrong, or you have an idea? Use Settings, Help, Report a problem in the app, or [write an issue here](https://github.com/sherazi5110/bookworm/issues/new). Please say which device you have.
+
+## Not perfect yet
+
+- Comics: the order of the balloons and who is speaking are sometimes wrong, and painted noises are partly guessed
+- Sound effects sometimes do not fit, and are for English only
+- The Urdu voice, and the reading of scanned Urdu pages, need work
+- Hard scans in any language are still misread
+- A novel is read by one voice; voices for each character are only in comics
+- The menus are in English only
+- The natural voices are large downloads
+- Covers and details are not found for every book
+- It has been tried on very few devices
+
+## What it does
+
+| | |
+|---|---|
+| ![The narrator with subtitles and story sounds](docs/listen.jpg) | ![A comic read aloud with a voice for each character](docs/comics.jpg) |
+| ![Dressing a cover](docs/covers.jpg) | ![The library](docs/library.jpg) |
+
 - Reads PDF, EPUB, comics, text and more
 - Natural voices on the device, in 28 languages, downloaded when wanted
 - A narrator's screen with subtitles, and music behind the voice
