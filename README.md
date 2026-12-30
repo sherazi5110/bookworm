@@ -2,9 +2,9 @@
 
 A book reader for Android phones and tablets: a glass library with solid books, pages that turn like paper, and a narrator that reads aloud.
 
-[![The library by day on a tablet and a phone](docs/library.jpg)](https://github.com/sherazi5110/bookworm/releases/latest/download/Bookworm.mp4)
+[![The library by day on a tablet and a phone](docs/library.jpg)](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.mp4)
 
-**[Download Bookworm (APK)](https://github.com/sherazi5110/bookworm/releases/latest/download/Bookworm.apk)** · [Watch the film](https://github.com/sherazi5110/bookworm/releases/latest/download/Bookworm.mp4)
+**[Download Bookworm v0.1 (APK)](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.apk)** · [Watch the film](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.mp4)
 
 This is an early test version. Please try it and tell me how it is.
 
