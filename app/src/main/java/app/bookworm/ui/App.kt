@@ -111,7 +111,7 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
             if (reading != null) key(reading.id) { DisposableEffect(Unit) { onDispose { covered = false } }; Reader(model, reading.copy(rtl = model.memory.sides[reading.id] ?: reading.rtl), W, H, WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(), 0.dp, pageBack) { covered = it } }
 
             // ---- the narrator's own screen ----
-            val air = rememberBackdrop(); val teller = model.narrator; val staged = model.stage && teller.book != null; var act by remember { mutableStateOf(teller.book) }; if (staged) act = teller.book
+            val air = rememberBackdrop(); val teller = model.narrator; val staged = model.stage && teller.book?.let { model.book(it.id) ?: it }?.comic == false; var act by remember { mutableStateOf(teller.book) }; if (staged) act = teller.book
             LaunchedEffect(teller.book == null) { if (teller.book == null) model.stage = false }
             AnimatedVisibility(staged, enter = slideInVertically(spring(.9f, 260f)) { it } + fadeIn(tween(160)), exit = slideOutVertically(tween(320)) { it } + fadeOut(tween(260, 60))) {
                 act?.let { a -> val b = model.book(a.id) ?: a; key(b.id) { Stage(model, b, W, H, if (reading != null) WindowInsets.displayCutout.asPaddingValues().calculateTopPadding() else top, bottom, air, { model.stage = false }) { model.stage = false; if (model.reading?.id != b.id) model.openAt(b, model.memory.heard[b.id] ?: model.memory.position[b.id] ?: 0) } } }

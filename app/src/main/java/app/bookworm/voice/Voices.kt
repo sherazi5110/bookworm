@@ -113,7 +113,7 @@ class Voices(context: Context, private val scope: CoroutineScope, private val pi
 
     fun get(pack: Pack) {
         if (pack.id in here || jobs[pack.id]?.isActive == true) return
-        coming[pack.id] = 0f; problem = null
+        coming[pack.id] = 0f; problem = null; app.bookworm.data.Journal.note("Download of ${pack.id} starts")
         jobs[pack.id] = scope.launch {
             var mine = false
             try {
@@ -121,8 +121,8 @@ class Voices(context: Context, private val scope: CoroutineScope, private val pi
                 val need = size(pack); if (dir.apply { mkdirs() }.usableSpace < need + 60_000_000) throw IOException("There is not enough room. ${pack.name} needs ${need / 1_000_000} MB.")
                 val all = pack.parts.sumOf { it.bytes }.toFloat(); var done = 0L
                 for (p in pack.parts) { if (!whole(pack, p)) withContext(Dispatchers.IO) { bring(p, copies(pack, p, piece), file(pack, p)) { n -> scope.launch { if (pack.id in coming) coming[pack.id] = ((done + n) / all).coerceIn(0f, 1f) } } }; done += p.bytes; coming[pack.id] = done / all }
-                look(); coming.remove(pack.id); arrived(pack)
-            } catch (e: CancellationException) { throw e } catch (e: IOException) { problem = e.message?.takeIf { it.endsWith(".") && ' ' in it } ?: "The download stopped. Check the internet, then tap Download again: it carries on where it was." } finally { if (mine) turns.release(); coming.remove(pack.id) }
+                look(); coming.remove(pack.id); app.bookworm.data.Journal.note("Download of ${pack.id} is done"); arrived(pack)
+            } catch (e: CancellationException) { throw e } catch (e: IOException) { app.bookworm.data.Journal.trouble("Download of ${pack.id}", e); problem = e.message?.takeIf { it.endsWith(".") && ' ' in it } ?: "The download stopped. Check the internet, then tap Download again: it carries on where it was." } finally { if (mine) turns.release(); coming.remove(pack.id) }
         }
     }
 

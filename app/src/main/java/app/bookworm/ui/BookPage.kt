@@ -79,12 +79,16 @@ fun BookPage(model: AppModel, b: Book, wide: Boolean, width: Dp, height: Dp, top
             Column(Modifier.weight(1f)) { Words("Opens from the right", 17.sp, weight = FontWeight.SemiBold); Words("For Arabic, Urdu, Persian, Hebrew and manga", 15.sp, color = look.soft) }
             NightSwitch(b.rtl, "Opens from the right", plain = true) { model.openFrom(b, it) }
         }
+        if (b.format == app.bookworm.data.Format.PDF) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Words("This is a comic", 17.sp, weight = FontWeight.SemiBold); Words("Panel by panel, and a voice for everyone in it", 15.sp, color = look.soft) }
+            NightSwitch(b.comic, "This is a comic", plain = true) { model.isComic(b, it) }
+        }
         if (sure) {
             Words("Delete ${b.title} from Bookworm? Your original file is not touched.", 16.sp, Modifier.padding(top = 20.dp), weight = FontWeight.SemiBold)
             FlowRow(Modifier.padding(top = 14.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(12.dp)) { MainButton("Delete") { model.remove(b) }; GlassButton("Keep it") { sure = false } }
         } else FlowRow(Modifier.padding(top = 22.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(12.dp)) {
             MainButton(if (started) "Continue reading" else "Read") { read() }
-            GlassButton(if (m.heard[b.id] == null) "Listen" else "Listen on") { model.detail = null; model.goOn(b); model.stage = true }
+            GlassButton(if (m.heard[b.id] == null) "Listen" else "Listen on") { model.detail = null; model.goOn(b); model.show(b) }
             GlassButton("Edit cover") { model.editing = b }
             GlassButton(if (m.facts[b.id] == null) "Find details online" else "Change details") { model.finding = AppModel.Finding(b) }
             GlassButton("Delete") { sure = true }

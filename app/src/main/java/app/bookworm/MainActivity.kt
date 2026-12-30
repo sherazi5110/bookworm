@@ -15,7 +15,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.bookworm.ui.App
 import app.bookworm.ui.Pictures
 
-class BookwormApp : Application() { val pictures by lazy { Pictures(this) } }
+class BookwormApp : Application() { override fun onCreate() { super.onCreate(); app.bookworm.data.Journal.open(this) }
+    val pictures by lazy { Pictures(this) } }
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()

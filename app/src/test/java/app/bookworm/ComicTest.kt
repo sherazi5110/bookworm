@@ -45,9 +45,9 @@ class ComicTest {
     @Test fun `everyone keeps a voice of their own`() {
         val dir = File(app.cacheDir, "cast").apply { deleteRecursively() }; val c = Cast(dir); fun face(i: Int) = FloatArray(8).also { it[i] = 1f }
         val story = VOICES.filter { it.pack == "story" }; val teller = story.first { it.name == "Henry" }
-        val a = c.meet(face(0), .05f, emptySet()); val b = c.meet(face(1), -.05f, setOf(a.id)); val d = c.meet(face(2), -.05f, setOf(a.id, b.id)); assertEquals(a.id, c.meet(face(0), .04f, emptySet()).id); assertNotEquals("not twice in one picture", a.id, c.meet(face(0), .04f, setOf(a.id)).id)
+        val a = c.meet(face(0), .05f, emptySet())!!; val b = c.meet(face(1), -.05f, setOf(a.id))!!; val d = c.meet(face(2), -.05f, setOf(a.id, b.id))!!; assertEquals(a.id, c.meet(face(0), .04f, emptySet())!!.id); assertNotEquals("not twice in one picture", a.id, c.meet(face(0), .04f, setOf(a.id))!!.id)
         val va = c.voice(a.id, teller, story); val vb = c.voice(b.id, teller, story); val vd = c.voice(d.id, teller, story); assertTrue(va.first.woman); assertFalse(vb.first.woman); assertNotEquals(vb.first.id, vd.first.id); assertEquals(teller, c.voice(NARRATOR, teller, story).first); assertTrue(listOf(va, vb, vd, c.voice(UNSEEN, teller, story)).none { it.first == teller })
-        c.choose(b.id, "story-5"); val again = Cast(dir); assertEquals("story-5", again.voice(b.id, teller, story).first.id); assertEquals(c.roles.size, again.roles.size); assertEquals("known by the face after a restart", a.id, again.meet(face(0), .05f, emptySet()).id)
+        c.choose(b.id, "story-5"); val again = Cast(dir); assertEquals("story-5", again.voice(b.id, teller, story).first.id); assertEquals(c.roles.size, again.roles.size); assertEquals("known by the face after a restart", a.id, again.meet(face(0), .05f, emptySet())!!.id)
         // Urdu has one woman and one man in a pack; Persian has a single voice
         val ur = VOICES.filter { it.pack == "nawa" }; assertEquals("Kamal", c.voice(b.id, ur[0], ur).first.name); val (w, k) = c.voice(b.id, ur[1], ur.take(0)); assertEquals(ur[1], w); assertNotEquals(1f, k)
         val s = Sound(ShortArray(20000) { (kotlin.math.sin(it * .1) * 9000).toInt().toShort() }, 20000); assertEquals(16000, Cast.tint(s, 1.25f).data.size)
@@ -93,7 +93,7 @@ class ComicTest {
 
     @Test fun `each balloon gets its own voice`() {
         if (comics == null) return; val b = book(id = "voices"); val dir = Cast.home(app, b).apply { mkdirs() }
-        for (p in 0..3) File(dir, "comic-$p.json").writeText("""{"by":"eye","rtl":false,"panels":[[0,0,1,1]],"bubbles":[{"text":"Later that night, page $p.","box":[0.1,0.05,0.4,0.1],"who":-1},{"text":"Who goes there?","box":[0.1,0.2,0.4,0.3],"who":0},{"text":"It is only me.","box":[0.1,0.5,0.4,0.6],"who":1}]}""")
+        for (p in 0..3) File(dir, "comic-$p.json").writeText("""{"by":"eye3","rtl":false,"panels":[[0,0,1,1]],"bubbles":[{"text":"Later that night, page $p.","box":[0.1,0.05,0.4,0.1],"who":-1},{"text":"Who goes there?","box":[0.1,0.2,0.4,0.3],"who":0},{"text":"It is only me.","box":[0.1,0.5,0.4,0.6],"who":1}]}""")
         Cast(dir).apply { roles += Role(0, "Ann", .05f, 1); roles += Role(1, "Tom", -.05f, 1); save() }
         val said = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>()); val scope = CoroutineScope(Dispatchers.Main); val voices = Voices(app, scope); for (k in PACKS.filter { it.id == "story" } + COMIC) for (p in k.parts) voices.file(k, p).let { f -> f.parentFile!!.mkdirs(); java.io.RandomAccessFile(f, "rw").use { it.setLength(p.bytes) } }; voices.look(); assertTrue(COMIC.id in voices.here)
         class Out : Outlet { @Volatile var n = 0L; override fun open(rate: Int) { n = 0 }; override fun write(b: ShortArray, from: Int, n: Int): Int { this.n += n; return n }; override val heard get() = n; override fun pause() {}; override fun play() {}; override fun empty() {}; override fun close() { n = 0 }; override fun pace(speed: Float, tone: Float) {} }

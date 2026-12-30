@@ -38,7 +38,7 @@ data class Facts(
 internal fun JSONArray?.texts(): List<String> = if (this == null) emptyList() else (0 until length()).mapNotNull { i -> opt(i)?.takeIf { it is String || it is Number }?.toString()?.trim()?.ifEmpty { null } }
 
 /** What a book's own file says about it: enough to look it up. [other] is the title and author the other way round, for names like "Austen - Emma". */
-class Clue(val title: String, val author: String, val isbn: String, val facts: Facts = Facts(), val other: Pair<String, String>? = null)
+class Clue(val title: String, val author: String, val isbn: String, val facts: Facts = Facts(), val other: Pair<String, String>? = null, /** Which part of which comic it is. */ val comic: Issue? = null)
 
 object Clues {
     private val JUNK = Regex("(?i)\\b(z-?lib(rary)?(\\.(org|sk|io))?|1lib\\.\\w+|libgen(\\.\\w+)?|anna.?s archive|pdf ?drive(\\.com)?|www\\.\\S+|\\S+\\.(com|net|org|info)|e-?book|scan(ned)?|ocr|retail|epub|pdf|mobi|azw3|v\\d(\\.\\d+)?|final|copy|compressed|free download)\\b")
@@ -83,11 +83,14 @@ object Clues {
                     // the page with the small print is near the front, or on the back
                     val last = d.numberOfPages; for (r in listOf(1..minOf(9, last), (last - 1).coerceAtLeast(10)..last)) if (number.isEmpty() && !r.isEmpty()) number = isbn(PDFTextStripper().also { it.startPage = r.first; it.endPage = r.last }.getText(d))
                 } }
+                Format.CBZ -> said = ZipFile(file).use(Comics::info) ?: said
                 Format.EPUB -> { said = Importer.about(file); number = said.isbn }
                 else -> {}
             }
             if (number.isEmpty() && b.format != Format.PDF && b.format != Format.CBZ) { val t = Importer.text(b); number = isbn(t.take(3).joinToString("\n") { it.body.take(6000) }).ifEmpty { isbn(t.takeLast(2).joinToString("\n") { it.body.takeLast(4000) }) } }
         } catch (_: Exception) {} catch (_: LinkageError) {} catch (_: OutOfMemoryError) {}
+        val issue = Release.of(b.title, b.comic)?.takeIf { b.comic || it.sure }
+        if (issue != null) { val i = if (said.title.isNotEmpty() && b.format == Format.CBZ) (Release.of(said.title, true) ?: issue).let { it.copy(year = said.year.ifEmpty { issue.year }) } else issue; return Clue(i.title, b.author.ifEmpty { if (b.format == Format.CBZ) said.author else "" }, number, said.copy(title = "", author = if (b.format == Format.CBZ) said.author else "", year = i.year, isbn = number), comic = i) }
         val n = name(b.title); val fromFile = said.title.isNotEmpty() && (b.format != Format.PDF || Catalogue.alike(said.title, b.title) > .3f || n.title.count { it.isLetter() } < 4)
         // a title that somebody wrote into the file is better than its name, unless the two have nothing to do with each other
         val title = if (fromFile) said.title else n.title; val author = b.author.ifEmpty { said.author.ifEmpty { if (fromFile && Catalogue.alike(n.author, title) > .6f) n.title else n.author } }
@@ -101,7 +104,7 @@ data class Art(val small: String, val large: List<String>)
 /** A book found on the internet. [score] tells how well it fits: 1 is as good as certain. [work] is its page at Open Library. */
 data class Match(val facts: Facts, val art: List<Art>, val score: Float, val work: String? = null)
 
-/** Looks books up in three open catalogues, none of which wants an account or a key. They are told only a title, an author and an ISBN. */
+/** Looks books up in three open catalogues, and comics in a fourth, none of which wants an account or a key. They are told only a title, an author and an ISBN. */
 class Catalogue(private val get: (String) -> ByteArray = ::fetch) {
     class Offline : IOException()
     private val gate = Semaphore(4)
@@ -111,8 +114,16 @@ class Catalogue(private val get: (String) -> ByteArray = ::fetch) {
     suspend fun picture(url: String): ByteArray? = withContext(Dispatchers.IO) { gate.withPermit { try { get(url).takeIf { it.size > 400 } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }
 
     /** The books that fit [c], best first. Throws [Offline] if no catalogue could be reached. */
-    suspend fun search(c: Clue): List<Match> = coroutineScope {
-        val asks = listOf<suspend () -> List<Match>>({ openLibrary(c) }, { google(c) }, { archive(c) }).map { f -> async { try { f() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }.awaitAll()
+    suspend fun search(c: Clue): List<Match> { val l = ask(c); if (l.isNotEmpty()) return l
+        // names are often mistyped, or run together: the first words that say something may still lead to it
+        val w = (c.comic?.series ?: c.title).split(' ').filter { it.length > 2 && plain(it) !in SMALL }; if (w.size < 2) return l
+        for (n in listOf(w.take(2), w.take(1)).filter { it.size < w.size && it.joinToString("").length > 3 }) { val t = n.joinToString(" "); val more = ask(Clue(t, c.author, "", comic = c.comic?.copy(series = t))).map { it.copy(score = minOf(.6f, it.score * .5f + near(c.title, it.facts.title) * .5f)) }.sortedByDescending { it.score }; if (more.isNotEmpty()) return more }
+        return l }
+
+    private suspend fun ask(c0: Clue): List<Match> = coroutineScope {
+        // the other catalogues know whole volumes, not single numbers
+        val c = c0.comic?.let { Clue(it.series + if (it.volume.isNotEmpty() && it.number.isEmpty()) " ${it.volume}" else "", c0.author, c0.isbn, c0.facts, comic = it) } ?: c0
+        val asks = listOfNotNull<suspend () -> List<Match>>(if (c.comic != null) ({ comics(c.comic) }) else null, { openLibrary(c) }, { google(c) }, if (c.comic == null) ({ archive(c) }) else null).map { f -> async { try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.trouble("A book catalogue did not answer", e); null } } }.awaitAll()
         if (asks.all { it == null }) throw Offline()
         val out = LinkedHashMap<String, Match>()
         for (f in asks.filterNotNull().flatMap { it.withIndex() }.map { (i, f) -> f.copy(score = score(c, f.facts) + (if (f.art.isNotEmpty()) .03f else 0f) - i * .004f) }) {
@@ -133,6 +144,18 @@ class Catalogue(private val get: (String) -> ByteArray = ::fetch) {
     }
 
     private fun cover(id: Long) = Art("https://covers.openlibrary.org/b/id/$id-M.jpg", listOf("https://covers.openlibrary.org/b/id/$id-L.jpg"))
+
+    /** The Grand Comics Database. It answers thirty questions an hour, so no more than three are asked for one comic. */
+    private suspend fun comics(c: Issue): List<Match> {
+        fun said(o: JSONObject, vararg k: String) = k.firstNotNullOfOrNull { o.opt(it).let { v -> if (v is JSONObject) v.optString("name") else if (v is String || v is Number) "$v" else null }?.trim()?.takeIf { s -> s.isNotEmpty() && s != "null" && !s.startsWith("http") } } ?: ""
+        val year = c.year.toIntOrNull(); val all = json("$GCD/series/?name=${q(c.series)}&page_size=50&format=json").optJSONArray("results")?.objects().orEmpty()
+        val fit = all.sortedByDescending { s -> val y = s.optInt("year_began"); alike(c.series, s.optString("name")) + (if (year == null || y == 0) 0f else if (y > year) -.5f else -.01f * (year - y)) + (if (said(s, "language").let { it.isEmpty() || it.startsWith("en", true) }) .1f else 0f) }.take(if (c.number.isEmpty() || '–' in c.number) 8 else 2)
+        return fit.flatMap { s -> val name = s.optString("name"); val began = said(s, "year_began"); val house = said(s, "publisher", "publisher_name")
+            if (c.number.isEmpty() || '–' in c.number) return@flatMap listOf(Match(Facts(name, "", began, house, language = tongue(said(s, "language")), source = "Grand Comics Database"), emptyList(), 0f))
+            json("$GCD/issues/?series=${s.optString("id")}&number=${q(c.number)}&variant_of=false&page_size=3&format=json").optJSONArray("results")?.objects().orEmpty().map { i ->
+                val art = said2(i.opt("cover_url")); Match(Facts(Issue(name, i.optString("number", c.number)).title, "", YEARS.find(said(i, "publication_date", "key_date", "on_sale_date"))?.value ?: c.year, house, words(said(i, "synopsis", "title")), language = tongue(said(s, "language")), source = "Grand Comics Database"), if (art.isEmpty()) emptyList() else listOf(Art(art, listOf(art))), 0f) } }
+    }
+    private fun said2(v: Any?) = (v as? String)?.takeIf { it.startsWith("https://") } ?: ""
 
     private suspend fun openLibrary(c: Clue): List<Match> {
         suspend fun ask(q: String) = json("https://openlibrary.org/search.json?$q&limit=12&fields=key,title,subtitle,author_name,first_publish_year,publisher,isbn,cover_i,language,subject").optJSONArray("docs")?.objects().orEmpty().map { d ->
@@ -168,6 +191,7 @@ class Catalogue(private val get: (String) -> ByteArray = ::fetch) {
     }
 
     companion object {
+        private const val GCD = "https://www.comics.org/api/v2"; private val YEARS = Regex("(19|20)\\d\\d"); private val SMALL = setOf("the", "and", "for", "with", "von", "der", "die", "das", "les", "des", "los", "las", "del")
         private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
         private fun fetch(url: String): ByteArray {
             val c = URL(url).openConnection() as HttpURLConnection
@@ -178,10 +202,17 @@ class Catalogue(private val get: (String) -> ByteArray = ::fetch) {
         fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKD).lowercase().filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }.map { when (it) { 'ي', 'ى' -> 'ی'; 'ك' -> 'ک'; 'ة', 'ۃ', 'ہ', 'ھ' -> 'ه'; '’', '\'' -> '\u0000'; else -> if (it.isLetterOrDigit()) it else ' ' } }.filter { it != '\u0000' }.joinToString("").split(' ').filter { it.isNotEmpty() }.let { w -> if (w.size > 1 && w[0] in setOf("the", "a", "an")) w.drop(1) else w }.joinToString(" ")
         /** How far two names share their words, from 0 to 1. */
         fun alike(a: String, b: String): Float { val x = plain(a).split(' ').filter { it.isNotEmpty() }.toSet(); val y = plain(b).split(' ').filter { it.isNotEmpty() }.toSet(); if (x.isEmpty() || y.isEmpty()) return 0f; return 2f * x.count { it in y } / (x.size + y.size) }
-        private fun title(a: String, b: String) = maxOf(alike(a, b), alike(a.substringBefore(':'), b.substringBefore(':')) * .97f, alike(a, b.substringBefore(':')) * .97f)
+        /** How much two names look alike when their spaces and small mistakes do not count. */
+        fun near(a: String, b: String): Float {
+            fun pairs(s: String) = plain(s).replace(" ", "").windowed(2)
+            val x = pairs(a); val y = pairs(b).toMutableList(); val n = x.size + y.size; if (n == 0) return 0f; return 2f * x.count { y.remove(it) } / n }
+        private fun title(a: String, b: String) = maxOf(alike(a, b), alike(a.substringBefore(':'), b.substringBefore(':')) * .97f, alike(a, b.substringBefore(':')) * .97f, near(a, b).let { if (it > .7f) it * .93f else 0f })
         private fun author(a: String, b: String): Float { val x = plain(a).split(' ').filter { it.length > 1 }; val y = plain(b).split(' ').toSet(); if (x.isEmpty()) return 0f; return maxOf(alike(a, b), if (x.last() in y || x.first() in y && x.size > 1) .8f else 0f) }
         fun score(c: Clue, f: Facts): Float {
             if (c.isbn.isNotEmpty() && f.isbn == c.isbn) return 1.2f
+            // of a comic the number has to be right as well, and the year says which of several series of that name it is
+            c.comic?.let { i -> val o = Release.of(f.title, true); val s = title(i.series, o?.series ?: f.title); val years = i.year.isNotEmpty() && f.year.isNotEmpty() && kotlin.math.abs((i.year.toIntOrNull() ?: 0) - (f.year.toIntOrNull() ?: 0)) <= 1
+                return if (i.number.isNotEmpty()) (if (o?.number == i.number) s * .8f + (if (years) .2f else if (i.year.isEmpty()) .06f else 0f) else s * .62f) else s * .78f + (if (i.volume.isNotEmpty() && f.title.contains(Regex("\\b${i.volume}\\b"))) .12f else 0f) + if (years) .1f else 0f }
             fun fit(t: String, a: String) = if (a.isEmpty()) title(t, f.title) * (if (plain(t).contains(' ')) .86f else .74f) else title(t, f.title) * .72f + author(a, f.author) * .28f
             return maxOf(fit(c.title, c.author), c.other?.let { fit(it.first, it.second) } ?: 0f)
         }

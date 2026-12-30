@@ -61,7 +61,7 @@ fun FindCard(model: AppModel, f: AppModel.Finding, room: Dp, onClose: () -> Unit
     LaunchedEffect(Unit) { val c = model.clue(b); clue = c; title = c.title; author = c.author; asked = 1 }
     LaunchedEffect(asked) {
         if (asked == 0) return@LaunchedEffect; busy = true; trouble = null; hits = null; covers = emptyList()
-        val c = clue?.takeIf { it.title == title && it.author == author } ?: Clue(title.trim(), author.trim(), "")
+        val c = clue?.takeIf { it.title == title && it.author == author } ?: Clue(title.trim(), author.trim(), "", comic = if (b.comic) app.bookworm.data.Release.of(title.trim(), true)?.let { if (it.year.isEmpty()) it.copy(year = clue?.comic?.year.orEmpty()) else it } else null)
         try {
             val l = model.catalogue.search(c); hits = l; if (l.isEmpty()) trouble = "Nothing was found. Try fewer words, or only the title."
             if (f.coverOnly) { covers = l.flatMap { m -> m.art.map { it to m.facts.title } }.distinctBy { it.first.small }; for (m in l.filter { it.work != null && it.score > .6f }.take(3)) covers = (covers + model.catalogue.more(m).art.map { it to m.facts.title }).distinctBy { it.first.small } }
@@ -73,7 +73,7 @@ fun FindCard(model: AppModel, f: AppModel.Finding, room: Dp, onClose: () -> Unit
 
     Sheet(room, 680.dp) {
         val one = chosen; val own = writing
-        Top(if (own != null) "Write the details" else if (one != null) one.facts.title else if (f.coverOnly) "Find a cover" else "Find details", if (own != null) b.title else if (one != null) one.facts.author else "In three open catalogues", onClose) { if (one == null) Cover(b, 58.dp) else one.art.firstOrNull()?.let { Online(model, it.small, Modifier.size(58.dp, 87.dp)) } }
+        Top(if (own != null) "Write the details" else if (one != null) one.facts.title else if (f.coverOnly) "Find a cover" else "Find details", if (own != null) b.title else if (one != null) one.facts.author else if (b.comic) "In a catalogue of comics and two of books" else "In three open catalogues", onClose) { if (one == null) Cover(b, 58.dp) else one.art.firstOrNull()?.let { Online(model, it.small, Modifier.size(58.dp, 87.dp)) } }
         Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp), Arrangement.spacedBy(14.dp)) {
             if (own != null) {
                 Field("Title", own.title) { writing = own.copy(title = it) }; Field("Author", own.author) { writing = own.copy(author = it) }
@@ -103,7 +103,7 @@ fun FindCard(model: AppModel, f: AppModel.Finding, room: Dp, onClose: () -> Unit
                         if (now != null) Flat("Remove the details", icon = Icons.bin, radius = 24.dp) { model.forgetFacts(b); onClose() }
                     }
                 }
-                Words("Only the title, author and ISBN of this book are sent, never the book itself.", 14.sp, color = look.soft)
+                Words(if (b.comic) "Only the title and number of this comic are sent, never the comic itself." else "Only the title, author and ISBN of this book are sent, never the book itself.", 14.sp, color = look.soft)
             }
         }
     }

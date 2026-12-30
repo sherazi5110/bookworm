@@ -84,7 +84,7 @@ class Importer(private val context: Context) {
 
     private fun comic(id: String, name: String, file: File): Book = ZipFile(file).use { zip ->
         val pages = Formats.pictures(zip); val first = decode(zip.getInputStream(zip.getEntry(pages[0])).use { it.readBytes() }) ?: throw ImportProblem("The pictures in that comic could not be opened.")
-        Book(id, name, "", "Mine", spineColor(first), Format.CBZ, pages.size, 170, (170f * first.height / first.width).roundToInt().coerceIn(110, 300), coverPath = saveCover(id, first), filePath = file.path,
+        val info = Comics.info(zip); Book(id, name, info?.author.orEmpty(), "Mine", spineColor(first), Format.CBZ, pages.size, 170, (170f * first.height / first.width).roundToInt().coerceIn(110, 300), coverPath = saveCover(id, first), filePath = file.path,
             rtl = Script.rtl(name) && name.any(Script::rtl) || zip.entries().asSequence().firstOrNull { it.name.substringAfterLast('/').equals("ComicInfo.xml", true) && it.size < 1_000_000 }?.let { e -> "YesAndRightToLeft" in zip.getInputStream(e).use { String(it.readBytes()) } } ?: false)
     }
 

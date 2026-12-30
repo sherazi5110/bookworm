@@ -137,7 +137,7 @@ class Print(private val context: Context, private val book: Book) : Closeable {
         try {
             if (!tried) { tried = true; PDFBoxResourceLoader.init(context); doc = PDDocument.load(File(book.filePath!!), MemoryUsageSetting.setupTempFileOnly().also { it.tempDir = context.cacheDir }) }
             val d = doc ?: return null; val s = Words(); s.startPage = page + 1; s.endPage = page + 1; s.sortByPosition = true; s.writeText(d, StringWriter()); return PageWords(s.out)
-        } catch (_: Exception) { return null } catch (_: LinkageError) { return null } catch (_: OutOfMemoryError) { return null }
+        } catch (e: Throwable) { if (e !is Exception && e !is LinkageError && e !is OutOfMemoryError) throw e; app.bookworm.data.Journal.trouble("The words of page ${page + 1} could not be taken from the PDF", e); return null }
     }
 
     private class Words : PDFTextStripper() {
@@ -164,11 +164,11 @@ class Print(private val context: Context, private val book: Book) : Closeable {
             return s.read(g, w, h).let { keep(page, pack, it); PageWords(it) }
         }
         val name = f.name.removeSuffix(".traineddata")
-        val api = eye?.takeIf { eyeLang == name } ?: run { eye?.recycle(); eye = null; TessBaseAPI().also { if (!it.init(dir.path, name, TessBaseAPI.OEM_LSTM_ONLY)) { it.recycle(); throw NoLetters(lang) }; it.pageSegMode = if (book.format == Format.CBZ) TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT else TessBaseAPI.PageSegMode.PSM_AUTO; eye = it; eyeLang = name } }
+        val api = eye?.takeIf { eyeLang == name } ?: run { eye?.recycle(); eye = null; TessBaseAPI().also { if (!it.init(dir.path, name, TessBaseAPI.OEM_LSTM_ONLY)) { it.recycle(); throw NoLetters(lang) }; it.pageSegMode = if (book.comic) TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT else TessBaseAPI.PageSegMode.PSM_AUTO; eye = it; eyeLang = name } }
         val b = picture(page) ?: return PageWords(emptyList()); val out = ArrayList<Word>()
         try {
             // on yellow or shaded paper the letter reader takes the shadow for ink, and loses whole paragraphs
-            if (book.format == Format.PDF) { val w = b.width; val h = b.height; val g = Scribe.even(grey(b), w, h); val row = IntArray(w); for (y in 0 until h) { for (x in 0 until w) { val v = g[y * w + x].toInt(); row[x] = Color.rgb(v, v, v) }; b.setPixels(row, 0, w, 0, y, w, 1) } }
+            if (!book.comic) { val w = b.width; val h = b.height; val g = Scribe.even(grey(b), w, h); val row = IntArray(w); for (y in 0 until h) { for (x in 0 until w) { val v = g[y * w + x].toInt(); row[x] = Color.rgb(v, v, v) }; b.setPixels(row, 0, w, 0, y, w, 1) } }
             api.setImage(b); api.utF8Text; val i = api.resultIterator
             if (i != null) { var line = -1; var block = -1; val W = TessBaseAPI.PageIteratorLevel.RIL_WORD; i.begin()
                 do {

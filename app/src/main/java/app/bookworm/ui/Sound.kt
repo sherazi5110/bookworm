@@ -128,6 +128,20 @@ fun SceneChoices(model: AppModel, lang: String) {
     Choice("Sounds of the story", "Rain, wind, fire, horses, footsteps, a knock at the door", s.scenes) { on -> model.settings { it.copy(scenes = on) }; n.staged() }
     if (s.scenes) { Slide("Sound volume", s.stir, .1f..1f, 18, { "${(it * 100).roundToInt()}%" }) { v -> model.settings { it.copy(stir = v) }; n.staged() }; if (!n.playing) Flat("Hear an example") { n.tryScene() } }
     Words(if (app.bookworm.voice.Director.knows(lang)) "The narrator notices what happens in each sentence. Only what really happens is heard, so a quiet chapter stays quiet." else "For now the narrator understands scenes only in English books.", 15.sp, color = LocalLook.current.soft)
+    if (s.scenes) SoundList(model)
+}
+
+/** Everything there is to hear, by kind: each kind can be turned off, and each sound tried. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SoundList(model: AppModel) {
+    val s = model.memory.settings; val n = model.narrator; var open by remember { mutableStateOf<String?>(null) }; val kinds = app.bookworm.voice.Sounds.KINDS
+    Words("${kinds.sumOf { it.all.size }} sounds", 17.sp, weight = FontWeight.SemiBold)
+    for (k in kinds) {
+        val on = k.key !in s.mute; fun set(v: Boolean) { model.settings { it.copy(mute = if (v) it.mute - k.key else it.mute + k.key) }; n.staged() }
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Words(k.name, 17.sp, Modifier.weight(1f), weight = FontWeight.SemiBold); if (!n.playing) Flat(if (open == k.key) "Close" else "Hear ${k.all.size}") { open = if (open == k.key) null else k.key }; NightSwitch(on, k.name, plain = true) { v -> set(v) } }
+        if (open == k.key && !n.playing) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((id, name) in k.all) Flat(name) { n.hear(id) } }
+    }
 }
 
 /** One set of choices for a book that is being read aloud. */
@@ -157,7 +171,7 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
 private fun Speakers(model: AppModel) {
     val n = model.narrator; val look = LocalLook.current; val cast = n.cast ?: return; val met = n.met; val there = remember(met, n.voice) { n.company() }; val v = n.voice ?: return; var open by remember { mutableStateOf<Int?>(null) }
     Words("Captions are read by ${v.name}. Tap someone to give them another voice.", 16.sp)
-    val roles = remember(met) { cast.roles.sortedByDescending { it.n } }; if (roles.isEmpty()) Words("Nobody has spoken yet. They appear here as the comic is read.", 15.sp, color = look.soft)
+    val roles = remember(met) { cast.roles.filter { it.n > 0 }.sortedByDescending { it.n } }; if (roles.isEmpty()) Words("Nobody has spoken yet. They appear here as the comic is read.", 15.sp, color = look.soft)
     (roles.map { it.id } + UNSEEN).forEachIndexed { i, id -> key(id) {
         val r = roles.getOrNull(i); val name = r?.name?.ifEmpty { null } ?: if (r == null) "Someone out of the picture" else "Speaker ${id + 1}"; val now = remember(met, v, id) { cast.voice(id, v, there) }
         val face by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, met) { if (value == null && r != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(cast.face(id).path)?.asImageBitmap() } }
@@ -207,17 +221,17 @@ private val PARTS = listOf("Page", "Voice", "Music", "Speed", "Skip", "Timer")
 
 /** The reader's controls while a book is being read aloud: all there is to press, on one sheet. [page] is what they show otherwise. */
 @Composable
-fun ListenPanel(model: AppModel, book: Book, onStage: () -> Unit, page: @Composable () -> Unit) {
-    val parts = if (book.format == app.bookworm.data.Format.CBZ) PARTS.take(2) + "Who speaks" + PARTS.drop(2) else PARTS
+fun ListenPanel(model: AppModel, book: Book, onStage: (() -> Unit)?, page: @Composable () -> Unit) {
+    val parts = if (book.comic) PARTS.take(2) + "Who speaks" + PARTS.drop(2) else PARTS
     val n = model.narrator; val look = LocalLook.current; var part by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Words(if (n.waiting) "Getting ready…" else if (n.playing) "Reading aloud" else "Paused", 16.sp, weight = FontWeight.SemiBold, lines = 1); Words(listOfNotNull(n.voice?.name, LANGUAGES[n.lang]).joinToString(", "), 15.sp, color = look.soft, lines = 1) }
+            Column(Modifier.weight(1f)) { Words(if (n.waiting) n.waits else if (n.playing) "Reading aloud" else "Paused", 16.sp, weight = FontWeight.SemiBold, lines = 1); Words(listOfNotNull(n.voice?.name, LANGUAGES[n.lang]).joinToString(", "), 15.sp, color = look.soft, lines = 1) }
             RoundButton(Icons.last, "Back a sentence", onGlass = false, fill = true) { n.skip(-1) }
             BigPlay(n.playing, 56.dp) { n.toggle() }
             RoundButton(Icons.following, "On a sentence", onGlass = false, fill = true) { n.skip(1) }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Flat("Narrator’s screen", Modifier.weight(1f), Icons.unfold, main = true, radius = 24.dp, onClick = onStage); Flat("Stop", icon = Icons.close, radius = 24.dp) { n.stop() } }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { if (onStage != null) Flat("Narrator’s screen", Modifier.weight(1f), Icons.unfold, main = true, radius = 24.dp, onClick = onStage); Flat(if (onStage != null) "Stop" else "Stop reading aloud", if (onStage != null) Modifier else Modifier.fillMaxWidth(), icon = Icons.close, radius = 24.dp) { n.stop() } }
         Chips(parts, part) { part = it }
         if (part == 0) page() else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ListenPart(model, book, parts[part]) }
     }
@@ -263,11 +277,11 @@ fun MiniPlayer(model: AppModel, book: Book, modifier: Modifier = Modifier, slim:
             // how much of the book is over
             val q = (model.memory.progress[book.id] ?: 0f).coerceIn(0f, 1f); val y = size.height - 3.dp.toPx(); val x = 34.dp.toPx(); val w = size.width - 2 * x; val r = CornerRadius(2.dp.toPx()); drawRoundRect(look.track, Offset(x, y - 1.dp.toPx()), Size(w, 2.dp.toPx()), r); drawRoundRect(look.bar1, Offset(if (book.rtl) x + w * (1 - q) else x, y - 1.dp.toPx()), Size(w * q, 2.dp.toPx()), r)
         }.padding(start = 16.dp, end = 8.dp), Arrangement.spacedBy(if (wide) 4.dp else 0.dp), Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).fillMaxHeight().tap(note ?: "Open the narrator’s screen") { if (note != null) onNote() else onStage() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).fillMaxHeight().tap(note ?: if (book.comic && slim) "Show everything there is to press" else "Open the narrator’s screen") { if (note != null) onNote() else onStage() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Cover(book, ((if (slim) 32.dp else 44.dp) * book.widthMm / book.heightMm).coerceAtMost(40.dp))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                     if (note != null) Words(note, 16.sp, weight = FontWeight.SemiBold, lines = 1)
-                    else AnimatedContent(if (n.waiting) "Getting ready…" else if (!n.playing) "Paused" else heard.line?.cue?.text ?: "Reading aloud", transitionSpec = { fadeIn(tween(220, 60)) + slideInVertically(tween(240)) { it / 3 } togetherWith fadeOut(tween(110)) }, label = "words") { Words(it, 16.sp, Modifier.fillMaxWidth(), weight = FontWeight.SemiBold, lines = 1, font = if (app.bookworm.data.Script.arabic(it)) Type.serif else Type.figtree) }
+                    else AnimatedContent(if (n.waiting) n.waits else if (!n.playing) "Paused" else heard.line?.cue?.text ?: "Reading aloud", transitionSpec = { fadeIn(tween(220, 60)) + slideInVertically(tween(240)) { it / 3 } togetherWith fadeOut(tween(110)) }, label = "words") { Words(it, 16.sp, Modifier.fillMaxWidth(), weight = FontWeight.SemiBold, lines = 1, font = if (app.bookworm.data.Script.arabic(it)) Type.serif else Type.figtree) }
                     if (!slim) Words(book.title, 14.sp, color = look.soft, lines = 1)
                 }
             }
@@ -283,7 +297,7 @@ fun MiniPlayer(model: AppModel, book: Book, modifier: Modifier = Modifier, slim:
 @Composable
 fun NowReading(model: AppModel, modifier: Modifier) {
     val b = model.narrator.book; var last by remember { mutableStateOf(b) }; if (b != null) last = b
-    AnimatedVisibility(b != null && model.reading == null && !model.stage, modifier, slideInVertically(spring(.8f, 300f)) { it * 2 } + fadeIn(), slideOutVertically { it * 2 } + fadeOut()) { last?.let { MiniPlayer(model, model.book(it.id) ?: it) { model.stage = true } } }
+    AnimatedVisibility(b != null && model.reading == null && !model.stage, modifier, slideInVertically(spring(.8f, 300f)) { it * 2 } + fadeIn(), slideOutVertically { it * 2 } + fadeOut()) { last?.let { val a = model.book(it.id) ?: it; MiniPlayer(model, a) { model.show(a) } } }
 }
 
 @Composable private fun RestSlide(model: AppModel) = Slide("Pauses between sentences", model.memory.settings.rest, .4f..2f, 16, { if (it < .8f) "Short" else if (it <= 1.2f) "Natural" else "Long" }) { v -> model.settings { it.copy(rest = v) } }

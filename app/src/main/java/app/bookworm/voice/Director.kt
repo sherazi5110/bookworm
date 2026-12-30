@@ -8,8 +8,8 @@ data class Scene(val bed: String?, val hits: List<Hit>)
 
 /**
  * Reads a book the way a sound maker would, sentence by sentence, and says what is to be heard. It would rather leave a sound out
- * than play one that did not happen: what is said, wished, denied, remembered or compared makes no sound. Laughing, sighing and
- * weeping are left to the narrator: from a second voice they would only be in the way.
+ * than play one that did not happen: what is said, wished, denied, remembered or compared makes no sound. Who laughs or
+ * weeps is told by the words round it, see [Who]; where they do not tell, nobody is heard.
  */
 class Director {
     private var bed: String? = null; private var left = 0; private var quoted = false; private val signs = HashMap<String, Int>(); private val last = HashMap<String, Int>(); private var count = 0
@@ -23,11 +23,11 @@ class Director {
         val told = unsaid(sentence); val low = told.lowercase(); val hits = ArrayList<Hit>()
         if (left > 0 && --left == 0) bed = null
         for (r in ENDS) if (bed in r.beds && r.at.containsMatchIn(low)) { bed = null; left = 0; signs.clear() }
-        var where = -1; for (r in BEDS) for (m in r.at.findAll(low)) if (m.range.first > where && real(low, m.range)) { where = m.range.first; bed = r.sound; left = LASTS }
+        var where = -1; for (r in ALL_BEDS) for (m in r.at.findAll(low)) if (m.range.first > where && real(low, m.range)) { where = m.range.first; bed = r.sound; left = LASTS }
         // a place may also show itself bit by bit: a sail here, a mast there, and we are at sea
-        for (r in SIGNS) { val m = r.at.findAll(low).filter { real(low, it.range) }.map { it.value }.toSet().size; if (m == 0) continue
+        for (r in ALL_SIGNS) { val m = r.at.findAll(low).filter { real(low, it.range) }.map { it.value }.toSet().size; if (m == 0) continue
             if (r.sound == bed) { left = LASTS; continue }; val before = signs[r.sound]; signs[r.sound] = count; if (where < 0 && (m > 1 || before != null && count - before <= CLOSE)) { bed = r.sound; left = LASTS; signs.clear() } }
-        for (r in HITS) { val m = r.at.findAll(low).firstOrNull { real(low, it.range) } ?: continue; if (count - (last[r.sound] ?: -99) < r.every || hits.any { it.sound == r.sound || kotlin.math.abs(it.at - m.range.first) < 12 }) continue; hits += Hit(m.range.first, r.sound, r.gain) }
+        for (r in ALL_HITS) { val m = r.at.findAll(low).firstOrNull { real(low, it.range) } ?: continue; val sound = if (r.sound.endsWith("*")) Who.sound(r.sound, low, m.range.first) ?: continue else r.sound; if (count - (last[sound] ?: -99) < r.every || hits.any { it.sound == sound || kotlin.math.abs(it.at - m.range.first) < 12 }) continue; hits += Hit(m.range.first, sound, r.gain) }
         val keep = hits.sortedBy { it.at }.take(3); keep.forEach { last[it.sound] = count }
         return Scene(bed, keep)
     }
@@ -53,7 +53,7 @@ class Director {
         return !whole && !DOUBT.containsMatchIn(" $clause ") && !AS.containsMatchIn(" $near ") && !WISH.containsMatchIn(" $before ") && !LIKE.containsMatchIn(s.substring((r.last + 1).coerceAtMost(s.length), (r.last + 26).coerceAtMost(s.length)))
     }
 
-    private class Rule(val sound: String, val at: Regex, val gain: Float, val every: Int, val beds: Set<String> = emptySet())
+    internal class Rule(val sound: String, val at: Regex, val gain: Float, val every: Int, val beds: Set<String> = emptySet())
 
     companion object {
         /** So many sentences after it was last spoken of, a background fades. */
@@ -64,7 +64,7 @@ class Director {
         private val DOUBT = Regex(" (no|not|never|nor|neither|without|hardly|scarcely|barely|like|as if|as though|than|if|unless|until|whenever|could|would|should|might|may|must|will|shall|can|cannot|'ll|to be|used to|going to|about to|ready to|wanted to|began to think|instead of|stopped|ceased|threatened|feared|expected|imagined?|dream\\w*|remember\\w*|recall\\w*|forg[eo]t\\w*|thought|idea of|talk\\w* of|spoke of|story of|picture of|photograph of|painting of|sort of|kind of|\\w+n't) ")
         private val AS = Regex(" (like|as if|as though|if|unless|dream\\w*|imagin\\w*) "); private val DOUBT_IN = Regex("\\b(not|never|no)\\b|n't\\b")
         private val WISH = Regex(" (if|as if|as though|suppose|supposing|wished|wondered|hoped|imagined|dreamed|dreamt|remembered) ")
-        private val LIKE = Regex("^\\W*(of (applause|laughter|protest|emotion|tears|words|abuse|blows|bullets|arrows|faces|people|passion|anger|rage|fury|light|colou?r|hair|grass|sand|life|youth|love|hope|abuse|questions|voices|cheers)|in (his|her|their|my) (eyes?|voice|heart|head|ears|mind|soul|stomach|chest)|-)")
+        private val LIKE = Regex("^\\W*(of (applause|laughter|oaths|disapproval|wrath|mirth|joy|protest|emotion|tears|words|abuse|blows|bullets|arrows|faces|people|passion|anger|rage|fury|light|colou?r|hair|grass|sand|life|youth|love|hope|abuse|questions|voices|cheers)|in (his|her|their|my) (eyes?|voice|heart|head|ears|mind|soul|stomach|chest)|-)")
 
         private fun r(sound: String, at: String, gain: Float = 1f, every: Int = 4) = Rule(sound, Regex("\\b(?:$at)\\b"), gain, every)
         private const val WENT = "(?:walk|stroll|wander|rid|driv|gallop|hurr|stepp|enter|c[ao]m|went|go|ran|runn?|plung|disappear|vanish|pass|march|travell?|creep|crept|rode|drove|stood|sat|lay|liv|camp|stopp|wait|paus)(?:e|ed|ing|s)?"
@@ -125,7 +125,7 @@ class Director {
             r("crow", "(?:crows?|ravens?|rooks?|jackdaws?) (?:\\w+ly )?(?:cawed|croaked|were cawing|called|flapped|rose)|cawing of (?:the )?(?:crows|rooks|ravens)"),
             r("cat", "(?:cat|kitten|tom) (?:\\w+ly )?(?:mewed|meowed|miaowed|mewled|yowled)"),
             r("growl", "(?:beast|monster|creature|dog|wolf|bear|lion|tiger|hound|animal|dragon) (?:\\w+ly )?(?:growled|snarled|roared)|(?:growl|snarl|roar) of (?:the |a |an )?(?:\\w+ )?(?:beast|monster|creature|wolf|bear|lion|tiger|animal|dragon)"),
-            r("cannon", "(?:cannons?|guns|artillery|battery|bombs?|shells?|mine|dynamite|bridge) (?:\\w+ly )?(?:boomed|roared|thundered|exploded|burst|blew up|went off|opened fire|fired)|(?:explosion|broadside)|(?:roar|boom|booming|thunder|report) of (?:the |a )?(?:\\w+ )?(?:cannons?|guns|artillery)", .9f),
+            r("cannon", "(?:cannons?|guns|artillery|battery|bombs?|shells?|mine|dynamite|bridge) (?:\\w+ly )?(?:boomed|roared|thundered|exploded|burst|blew up|went off|opened fire|fired)|explosion|fired a broadside|broadside (?:\\w+ly )?(?:boomed|roared|crashed|thundered)|(?:roar|boom|booming|thunder|report) of (?:the |a )?(?:\\w+ )?(?:cannons?|guns|artillery)", .9f),
             r("gun", "(?:a |the |two |three |several )?(?:\\w+ )?(?:shots?) (?:\\w+ly )?(?:rang|was fired|were fired|cracked|echoed|sounded|came|went off|broke)|(?:pistol|rifle|gun|revolver|musket|shotgun) (?:\\w+ly )?(?:went off|cracked|barked|exploded|fired|spoke|roared)|(?:fired|pulled the trigger) (?:\\w+ )?(?:the |his |her |a |at |into |twice|again|both)|(?:report|crack|sound|bang) of (?:a |the |his )?(?:\\w+ )?(?:pistol|rifle|gun|shot|revolver|musket|gunfire)|gunshots?"),
             r("sword", "(?:swords?|blades?|steel|cutlass(?:es)?|sabres?|rapiers?) (?:\\w+ly )?(?:clashed|rang|met|clanged|crossed)|clash(?:ing)? of (?:swords|steel|arms|blades|cutlasses)|(?:parried|crossed swords)"),
             r("swish", "(?:drew|unsheathed|swung|brandished) (?:his|her|the|a|their) (?:\\w+ )?(?:swords?|blades?|cutlass|sabre|dagger|axe|whip)|arrows? (?:\\w+ly )?(?:whistled|flew|hissed|sang|whizzed)"),
@@ -141,7 +141,6 @@ class Director {
             r("whistle", "(?:train|engine|locomotive|steamer|express) (?:\\w+ly )?(?:whistled|shrieked)|(?:train |engine |steam |locomotive )?whistle (?:\\w+ly )?(?:blew|sounded|shrieked|screamed|shrilled)|(?:whistle|whistling) of (?:the |a )?(?:\\w+ )?(?:train|engine|locomotive|steamer)"),
             r("applause", "(?:audience applauded|burst into applause|(?:they|crowd|audience|people|everyone|everybody|children) (?:all )?clapped (?:their hands)?|broke into applause)|(?:burst|round|storm|thunder|roar|sound) of (?:\\w+ )?(?:applause|clapping)|applause (?:broke|burst|followed|rose|rang)", .9f),
             r("cheer", "(?:the )?(?:crowd|men|crew|people|soldiers|boys|audience) (?:\\w+ly )?(?:cheered|roared|shouted|hurrahed)|(?:burst|roar|chorus|sound) of (?:\\w+ )?(?:cheers|cheering|shouts)|gave (?:a|three) (?:\\w+ )?cheers?", .9f),
-            r("scream", "(?:she|woman|girl|\\w+) (?:\\w+ly )?screamed|(?:a|the|her|one) (?:\\w+ ){0,2}(?:scream|shriek) (?:rang|came|rent|tore|broke|echoed|pierced|cut)|(?:gave|let out|uttered) (?:a |one )(?:\\w+ ){0,2}(?:scream|shriek)|she (?:\\w+ly )?shrieked", .75f, 6),
             r("baby", "(?:baby|infant) (?:\\w+ly )?(?:cried|wailed|screamed|began to cry|was crying)|(?:cry|wail|crying) of (?:a |an |the )?(?:\\w+ )?(?:baby|infant)", .7f, 7),
             r("splash", "(?:fell|jumped|dived|dove|leapt|leaped|plunged|tumbled|slid|dropped|threw \\w+) (?:\\w+ ){0,3}(?:into|in) the (?:\\w+ )?(?:water|sea|river|lake|pool|pond|creek|stream|ocean|bay)|(?:with a|a) (?:\\w+ )?splash|splashed (?:into|in|through|across|about|water)"),
             r("pour", "(?:poured|filled|pouring|refilled) (?:\\w+ ){0,3}(?:a |the |some |his |her |out |himself |herself )(?:\\w+ ){0,3}(?:glass|glasses|wine|whisky|whiskey|water|tea|coffee|brandy|drink|cup|cups|milk|ale|beer|sherry|champagne|tumbler)", .8f),
@@ -160,8 +159,10 @@ class Director {
             r("coins", "coins? (?:\\w+ly )?(?:clinked|jingled|rang|fell|rolled|chinked|dropped|spilled)|(?:tossed|threw|dropped|flung|counted|slapped|laid|flipped) (?:\\w+ ){0,3}(?:coins?|money|silver|gold|shillings?|sovereigns?|dollars?|pennies|penny|guineas?) (?:on|onto|into|upon|down|in|to|out)|(?:clink|jingle|chink) of (?:\\w+ )?(?:coins?|money|gold|silver)"),
             r("heart", "(?:his|her|my|the) heart (?:\\w+ly )?(?:pounded|thumped|hammered|was (?:pounding|beating|hammering|thumping)|beat|raced|throbbed|began to (?:pound|beat|thump|hammer))", .8f, 8),
         )
+        // the closer a rule looks, the earlier it comes: church bells before bells
+        private val ALL_BEDS = BEDS + Happenings.BEDS; private val ALL_SIGNS = SIGNS + Happenings.SIGNS; private val ALL_HITS = Happenings.HITS + HITS
         /** Every sound it can ask for. */
-        val NEEDS: Set<String> = (BEDS + HITS).map { it.sound }.toSet()
-        val BED_NAMES: Set<String> = BEDS.map { it.sound }.toSet()
+        val NEEDS: Set<String> = (ALL_BEDS + ALL_HITS).map { it.sound }.filter { !it.endsWith("*") }.toSet() + Who.SOUNDS
+        val BED_NAMES: Set<String> = ALL_BEDS.map { it.sound }.toSet()
     }
 }

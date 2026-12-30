@@ -86,4 +86,4 @@ class PageTale(context: Context, book: Book) : Tale(book) {
     override fun close() = print.close()
 }
 
-fun tale(context: Context, book: Book): Tale = if (book.format == Format.CBZ) ComicTale(context, book) { n -> File(context.filesDir, "voices/comic/$n").takeIf { it.isFile } } else if (book.format == Format.PDF) PageTale(context, book) else TextTale(book, app.bookworm.reader.Shelved.text(context, book))
+fun tale(context: Context, book: Book): Tale = if (book.comic) ComicTale(context, book) { n -> File(context.filesDir, "voices/comic/$n").takeIf { it.isFile } } else if (book.format == Format.PDF) PageTale(context, book) else TextTale(book, app.bookworm.reader.Shelved.text(context, book))

@@ -67,7 +67,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val awards = store.awards()
 
     var memory by mutableStateOf(store.load()); private set
-    var tab by mutableStateOf(Tab.Library)
+    private val tabNow = mutableStateOf(Tab.Library)
+    var tab: Tab get() = tabNow.value; set(v) { if (v != tabNow.value) Journal.note("Tab ${v.name}"); tabNow.value = v }
     var detail by mutableStateOf<Book?>(null)
     var openAward by mutableStateOf<Int?>(null)
     var reading by mutableStateOf<Book?>(null); private set
@@ -78,14 +79,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var away by mutableStateOf(false)
     /** Where the books on the first shelf stand on the screen. */
     val standing = HashMap<String, () -> Rect?>()
-    var message by mutableStateOf<String?>(null)
+    private val told = mutableStateOf<String?>(null)
+    var message: String? get() = told.value; set(v) { if (v != null && v != told.value) Journal.note("Said: ${named(v)}"); told.value = v }
+    /** With the names of books marked, so that the log can be shown to others without them. */
+    private fun named(s: String): String { var t = s; for (b in memory.imported.flatMap { listOf(it.title, memory.facts[it.id]?.title.orEmpty(), neat(it, it.format == Format.CBZ), neat(it, true)) }.distinct().filter { it.length > 1 }.sortedByDescending { it.length }) if (b in t && "«" !in t) t = t.replace(b, "«$b»"); return t }
+    private fun told(b: Book) = "«${b.title}» (${b.format}, ${b.pages} pages)"
     var importing by mutableStateOf(false); private set
     /** The history, open over the tabs. */
     var place by mutableStateOf<Place?>(null)
     /** Awards just won, shown one after the other. */
     var won by mutableStateOf<List<Award>>(emptyList())
 
-    val books: List<Book> get() = memory.imported.map { b -> val f = memory.facts[b.id]; b.copy(title = f?.title?.ifEmpty { null } ?: b.title, author = f?.author?.ifEmpty { null } ?: b.author, style = memory.covers[b.id], rtl = memory.sides[b.id] ?: b.rtl, genre = memory.homes[b.id] ?: memory.found[b.id]?.ifEmpty { null } ?: if (b.format == Format.CBZ) "Comics" else "Mine") }
+    val books: List<Book> get() = memory.imported.map { b -> val f = memory.facts[b.id]; val drawn = b.format == Format.PDF && memory.strips[b.id] == true; val comic = drawn || b.format == Format.CBZ; b.copy(drawn = drawn, title = f?.title?.ifEmpty { null } ?: neat(b, comic), author = f?.author?.ifEmpty { null } ?: b.author, style = memory.covers[b.id], rtl = memory.sides[b.id] ?: b.rtl, genre = memory.homes[b.id] ?: if (comic) "Comics" else memory.found[b.id]?.ifEmpty { null } ?: "Mine") }
+    private val names = HashMap<String, String>()
+    /** Comics are passed round under names full of notes about the scan; only the title and the number are shown. */
+    private fun neat(b: Book, comic: Boolean) = if (b.format != Format.PDF && b.format != Format.CBZ) b.title else names.getOrPut("$comic ${b.title}") { Release.of(b.title, comic)?.title ?: b.title }
+    /** [b] under the name it came with. */
+    private fun raw(b: Book) = if (memory.facts[b.id]?.title.isNullOrEmpty()) b.copy(title = memory.imported.find { it.id == b.id }?.title ?: b.title) else b
     val fonts = Fonts(app)
     /** The book whose cover is being changed. */
     var editing by mutableStateOf<Book?>(null)
@@ -105,7 +115,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** How many books have been looked up, out of how many, while that goes on. */
     var looking by mutableStateOf<Pair<Int, Int>?>(null); private set
     private var search: Job? = null
-    suspend fun clue(b: Book) = withContext(Dispatchers.IO) { Clues.of(getApplication(), b) }
+    suspend fun clue(b: Book) = withContext(Dispatchers.IO) { Clues.of(getApplication(), raw(b)) }
     /** The first of these pictures that can be had, kept in the app. */
     suspend fun fetchCover(a: Art): String? { for (u in a.large + a.small) { val b = catalogue.picture(u) ?: continue; withContext(Dispatchers.IO) { importer.picture(b) }?.let { return it } }; return null }
     fun learn(b: Book, f: Facts) { change { it.copy(facts = it.facts + (b.id to f)) }; sortAgain(b) }
@@ -118,10 +128,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val todo = l.filter { it.id !in memory.homes }; if (todo.isEmpty() || sorting != null) return
         viewModelScope.launch {
             sorting = 0 to todo.size; var moved = 0; var last = ""
-            try { for ((i, b) in todo.withIndex()) {
-                val to = withContext(Dispatchers.IO) { val (own, text) = Sorter.open(getApplication(), b); val f = (memory.facts[b.id] ?: Facts()).or(own); Sorter.section(b.title.takeIf { it.any(Char::isLetter) } ?: own.title, b.author.ifEmpty { f.author }, f, text, b.format, b.rtl) } ?: ""
+            try { for ((i, b0) in todo.withIndex()) {
+                look(b0); val b = book(b0.id) ?: continue
+                val to = withContext(Dispatchers.IO) { val (own, text) = Sorter.open(getApplication(), raw(b)); val f = (memory.facts[b.id] ?: Facts()).or(own); Sorter.section(b.title.takeIf { it.any(Char::isLetter) } ?: own.title, b.author.ifEmpty { f.author }, f, text, b.format, b.rtl, b.comic || Release.of(raw(b).title)?.sure == true) } ?: ""
                 sorting = i + 1 to todo.size; if (b.id in memory.homes || memory.imported.none { it.id == b.id }) continue
-                if (to.isNotEmpty() && to != b.genre) { moved++; last = "${b.title} is now in ${SHELVES[to]}." }; change { it.copy(found = it.found + (b.id to to)) }
+                if (to.isNotEmpty() && to != b0.genre) { moved++; last = "${b.title} is now in ${SHELVES[to]}." }; change { it.copy(found = it.found + (b.id to to)) }
             } } finally { sorting = null }
             if (!quiet) message = if (moved == 0) "Every book is where it belongs." else if (moved == 1) last else "$moved books have found their section."
         }
@@ -140,7 +151,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun lookUp(l: List<Book>, quiet: Boolean = false) {
         if (looking != null || l.isEmpty()) return
         search = viewModelScope.launch {
-            var found = 0; var asked = 0; var offline = false; looking = 0 to l.size
+            var found = 0; var asked = 0; var offline = false; looking = 0 to l.size; Journal.note("Looking up ${l.size} books")
             try {
                 for (b in l) {
                     val c = clue(b); val m = try { catalogue.search(c).firstOrNull()?.takeIf { it.score >= SURE } } catch (_: Catalogue.Offline) { offline = true; break }; asked++; looking = asked to l.size
@@ -181,13 +192,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun backUp() {
         val today = LocalDate.now(); val m = memory; if (!m.settings.daily || copied == today || m == Memory(m.settings)) return; copied = today
         viewModelScope.launch(Dispatchers.IO) {
-            try { backup.daily(m) } catch (_: java.io.IOException) { copied = null }
-            m.settings.folder?.let { f -> try { backup.toFolder(Uri.parse(f), m) } catch (e: Exception) { withContext(Dispatchers.Main) { message = "The backup folder could not be reached. Choose it again in Settings." } } }
+            try { backup.daily(m); Journal.note("Daily backup made") } catch (e: java.io.IOException) { copied = null; Journal.trouble("Daily backup", e) }
+            m.settings.folder?.let { f -> try { backup.toFolder(Uri.parse(f), m) } catch (e: Exception) { Journal.trouble("Backup folder", e); withContext(Dispatchers.Main) { message = "The backup folder could not be reached. Choose it again in Settings." } } }
             val s = backup.saved; withContext(Dispatchers.Main) { backups = s }
         }
     }
 
-    private fun work(done: String, f: suspend () -> Unit) { if (working) return; working = true; viewModelScope.launch { message = try { f(); done } catch (e: CancellationException) { throw e } catch (e: ImportProblem) { e.message } catch (e: Exception) { "That did not work. Check that there is enough room, then try again." } finally { working = false } } }
+    private fun work(done: String, f: suspend () -> Unit) { if (working) return; working = true; viewModelScope.launch { message = try { f(); done } catch (e: CancellationException) { throw e } catch (e: ImportProblem) { e.message } catch (e: Exception) { Journal.trouble(done, e); "That did not work. Check that there is enough room, then try again." } finally { working = false } } }
     fun backUpTo(uri: Uri) = work("Backup saved.") { val m = memory; withContext(Dispatchers.IO) { (getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { backup.write(it, m) } } }
     private suspend fun become(get: () -> Memory) {
         val now = memory; val m = withContext(Dispatchers.IO) { get() }; narrator.stop()
@@ -202,7 +213,28 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         settings { it.copy(folder = uri?.toString()) }; if (uri != null) work("A copy is in that folder. A new one is saved there each day you read.") { val m = memory; withContext(Dispatchers.IO) { backup.toFolder(uri, m) } }
     }
 
-    fun settings(f: (Settings) -> Settings) = change { it.copy(settings = f(it.settings)) }
+    fun settings(f: (Settings) -> Settings) { val was = memory.settings; change { it.copy(settings = f(it.settings)) }; if (memory.settings != was) changed(was) }
+    private var before: Settings? = null; private var noting: Job? = null
+    /** Notes which settings were changed, once the finger has left the slider; what was typed in stays out of it. */
+    private fun changed(was: Settings) {
+        if (before == null) before = was; noting?.cancel(); noting = viewModelScope.launch { delay(1200); val a = Store.settings(before ?: return@launch); val b = Store.settings(memory.settings); before = null
+            val l = (a.keys().asSequence() + b.keys().asSequence()).distinct().filter { a.opt(it)?.toString() != b.opt(it)?.toString() }.map { k -> when (val v = b.opt(k)) { is Number, is Boolean -> "$k = $v"; null -> "$k = none"; else -> k } }.toList(); if (l.isNotEmpty()) Journal.note("Settings: ${l.joinToString()}") }
+    }
+
+    // ---- when something is wrong ----
+    var canReport by mutableStateOf(false); private set; var reporting by mutableStateOf(false); private set; /** Whether it was sent, and where it is or why not. */ var reported by mutableStateOf<Pair<Boolean, String>?>(null)
+    @androidx.annotation.VisibleForTesting var post: (String, String, String) -> String = { k, t, b -> Report.send(k, t, b) }
+    private fun facts(): String { val a = getApplication<Application>(); val m = android.app.ActivityManager.MemoryInfo().also { a.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }; val d = a.resources.displayMetrics; val s = memory.settings
+        return "Bookworm ${Journal.version(a)}, Android ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\nScreen ${d.widthPixels} × ${d.heightPixels} at ${d.densityDpi}, memory ${m.availMem / 1_000_000} of ${m.totalMem / 1_000_000} MB free, room ${a.filesDir.usableSpace / 1_000_000} MB\n" +
+            "Books ${memory.imported.groupingBy { it.format }.eachCount().entries.joinToString { "${it.key} ${it.value}" }.ifEmpty { "none" }}; voices and packs ${voices.here.joinToString().ifEmpty { "none" }}; reading with an AI ${if (s.ai) "on" else "off"}, voice on a computer ${if (s.farBase.isEmpty()) "off" else "on"}" }
+    private fun logged(log: Boolean) = if (log) Journal.read().takeLast(600) else emptyList()
+    fun report(said: String, log: Boolean) = Report.title(said, Journal.crash) + "\n\n" + Report.body(said, facts(), logged(log))
+    fun reportLink(said: String, log: Boolean, then: (String, String) -> Unit) { viewModelScope.launch { val (l, all) = withContext(Dispatchers.IO) { val g = logged(log); Report.link(said, facts(), g, Journal.crash) to Report.body(said, facts(), g) }; Journal.note("A report is opened on GitHub"); then(l, all) } }
+    fun sendReport(said: String, log: Boolean) { if (reporting) return; if (said.isBlank() && Journal.crash == null) { reported = false to "Write a few words about what went wrong first."; return }; reporting = true; reported = null
+        viewModelScope.launch { try { val u = withContext(Dispatchers.IO) { val k = keys.get(Report.KEY) ?: throw ReportTrouble("The key could not be opened any more. Paste it again."); post(k, Report.title(said, Journal.crash), Report.body(said, facts(), logged(log))) }; Journal.crash = null; Journal.note("A report was sent"); reported = true to u } catch (e: ReportTrouble) { Journal.trouble("Sending a report: ${e.message}"); reported = false to e.message.orEmpty() } finally { reporting = false } } }
+    fun keepReportKey(k: String) { canReport = keys.put(Report.KEY, k); reported = null; if (!canReport) message = "The key could not be kept on this device." }
+    fun dropReportKey() { keys.drop(Report.KEY); canReport = false; reported = null }
+    fun saveLog(u: Uri) = work("The log is saved.") { withContext(Dispatchers.IO) { val t = Journal.read().joinToString("\n"); (getApplication<Application>().contentResolver.openOutputStream(u, "wt") ?: throw java.io.IOException()).use { it.write(t.toByteArray()) } } }
     fun setNight(on: Boolean) = settings { it.copy(night = on, darkPages = on) }
 
     /** The ornaments a shelf has to begin with: those of its own, then others from the pool, none of them already [used] on the same screen. */
@@ -274,7 +306,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Forgets where the reader has put [b], and finds its section again. */
     fun release(b: Book) { change { it.copy(homes = it.homes - b.id) }; book(b.id)?.let { sort(listOf(it)) } }
-    fun moveTo(b: Book, section: String) = change { it.copy(homes = it.homes + (b.id to section)) }.also { message = "${b.title} is now in ${sectionNames[section]}." }
+    fun moveTo(b: Book, section: String) = (if (section == "Comics" && b.format == Format.PDF) isComic(b, true) else Unit).let { change { it.copy(homes = it.homes + (b.id to section)) } }.also { message = "${b.title} is now in ${sectionNames[section]}." }
     fun things(section: String) = memory.things[section] ?: (shown + sections).find { it.key == section }?.things.orEmpty()
     /** How many books stand on a shelf. */
     fun standing(section: String) = if (section == "Awards") 6 else (shown + sections).find { it.key == section }?.books?.size ?: 0
@@ -305,6 +337,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (z == "Continue") { change { it.copy(recent = into(it.recent)) }; return }
         val there = ordered(z, books.filter { it.genre == z }).map { it.id }
         change { it.copy(homes = if (b.genre == z) it.homes else it.homes + (id to z), order = it.order + (z to into(there)), recent = if (a == "Continue") it.recent - id else it.recent) }
+        if (z == "Comics" && b.format == Format.PDF) isComic(b, true)
         if (b.genre != z) message = "${b.title} is now in ${sectionNames[z]}."
     }
     /** Begins a shelf called [name] where the empty shelf [spare] is, with one book on it. */
@@ -333,8 +366,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun clearHistory() = change { it.copy(visits = emptyList(), words = emptyList()) }
 
     fun remove(b: Book) {
+        Journal.note("Removed ${told(b)}")
         if (narrator.book?.id == b.id) narrator.stop()
-        change { it.copy(imported = it.imported.filter { x -> x.id != b.id }, recent = it.recent - b.id, position = it.position - b.id, progress = it.progress - b.id, marks = it.marks - b.id, covers = it.covers - b.id, sides = it.sides - b.id, homes = it.homes - b.id, found = it.found - b.id, highlights = it.highlights - b.id, tunes = it.tunes - b.id, tongues = it.tongues - b.id, heard = it.heard - b.id, within = it.within - b.id, facts = it.facts - b.id, order = it.order.mapValues { (_, l) -> l - b.id }) }
+        change { it.copy(imported = it.imported.filter { x -> x.id != b.id }, recent = it.recent - b.id, position = it.position - b.id, progress = it.progress - b.id, marks = it.marks - b.id, covers = it.covers - b.id, sides = it.sides - b.id, homes = it.homes - b.id, found = it.found - b.id, highlights = it.highlights - b.id, tunes = it.tunes - b.id, tongues = it.tongues - b.id, heard = it.heard - b.id, within = it.within - b.id, facts = it.facts - b.id, strips = it.strips - b.id, order = it.order.mapValues { (_, l) -> l - b.id }) }
         detail = null
         viewModelScope.launch(Dispatchers.IO) { importer.delete(b); app.bookworm.reader.Shelved.forget(getApplication(), b); app.bookworm.voice.Print.forget(getApplication(), b) }
     }
@@ -344,20 +378,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             importing = true; var added = 0; var problem: String? = null; var last: Book? = null; val fresh = ArrayList<Book>()
             for (u in uris) try {
-                val b = withContext(Dispatchers.IO) { importer.import(u) }; last = b
-                if (memory.imported.none { it.id == b.id }) { change { it.copy(imported = listOf(b) + it.imported) }; added++; fresh += b }
-            } catch (e: CancellationException) { throw e } catch (e: ImportProblem) { problem = e.message } catch (e: Exception) { problem = "That file could not be opened." }
+                val b = withContext(Dispatchers.IO) { importer.import(u) }; last = b; Journal.note("Added ${told(b)}")
+                if (memory.imported.none { it.id == b.id }) { change { it.copy(imported = listOf(b) + it.imported) }; added++; fresh += b; if (b.format == Format.CBZ) withContext(Dispatchers.IO) { try { java.util.zip.ZipFile(b.filePath!!).use(Comics::info) } catch (_: java.io.IOException) { null } }?.let { f -> learn(b, f) } }
+            } catch (e: CancellationException) { throw e } catch (e: ImportProblem) { problem = e.message; Journal.trouble("Adding a book", e) } catch (e: Exception) { problem = "That file could not be opened."; Journal.trouble("Adding a book", e) }
             importing = false; if (memory.settings.lookUp) lookUp(fresh.mapNotNull { book(it.id) }, true)
-            if (memory.settings.sort) sort(fresh.mapNotNull { book(it.id) }, true)
-            message = problem ?: when { added == 0 -> "That book is already on your shelf."; added == 1 -> "${last?.title} is on your shelf."; else -> "$added books are on your shelf." }
-            if (added == 1) detail = last
+            if (memory.settings.sort) sort(fresh.mapNotNull { book(it.id) }, true) else fresh.forEach { look(it) }
+            message = problem ?: when { added == 0 -> "That book is already on your shelf."; added == 1 -> "${last?.let { book(it.id) }?.title} is on your shelf."; else -> "$added books are on your shelf." }
+            if (added == 1) detail = last?.let { book(it.id) }
         }
     }
 
     // ---- reading ----
     fun open(b: Book, from: Rect? = null, turned: Boolean = false) {
-        cameFrom = from; cameTurned = turned && from != null; away = from != null && !turned; reading = b
-        change { it.copy(open = b.id) }
+        cameFrom = from; Journal.note("Opened ${told(b)} at ${memory.position[b.id] ?: 0}"); cameTurned = turned && from != null; away = from != null && !turned; reading = b
+        change { it.copy(open = b.id) }; if (b.format == Format.PDF && b.id !in memory.strips) viewModelScope.launch { look(b) }
     }
     /** The book lies open and hides the shelves: now it can move to the front of the first one. */
     fun began(b: Book) { if (memory.recent.firstOrNull() != b.id) change { it.copy(recent = (listOf(b.id) + (it.recent - b.id)).take(20)) } }
@@ -368,7 +402,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         ahead?.cancel(); ahead = viewModelScope.launch(Dispatchers.Default) { delay(wait); for ((b, s) in l) try { app.bookworm.reader.Pages.prepare(getApplication(), b, s) } catch (e: CancellationException) { throw e } catch (_: Exception) {} catch (_: OutOfMemoryError) {} }
     }
 
-    fun closeBook() { reading = null; change { it.copy(open = null) }; checkAwards() }
+    fun closeBook() { reading?.let { Journal.note("Closed ${told(it)} at ${memory.position[it.id] ?: 0}") }; reading = null; change { it.copy(open = null) }; checkAwards() }
 
     /** Opens a book at a marked place. */
     fun openAt(b: Book, position: Int) { change { it.copy(position = it.position + (b.id to position)) }; open(b) }
@@ -442,7 +476,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- an AI on the internet that reads scanned pages ----
-    private val keys = Keys(getApplication())
+    @androidx.annotation.VisibleForTesting var keys = Keys(getApplication())
     val maker get() = Maker.entries.firstOrNull { it.name == memory.settings.aiFrom } ?: Maker.Gemini
     /** The companies whose key is here. */
     var keyed by mutableStateOf(Maker.entries.filter { keys.has(it) }.toSet()); private set
@@ -454,9 +488,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var aiJob: Job? = null; private var complained = ""
 
     private fun setAi() { val s = memory.settings; val m = maker; if (!s.ai || s.aiModel.isEmpty() || m !in keyed) { Ai.now = null; return }
-        Ai.told = { e -> viewModelScope.launch { if (e == null) { complained = ""; aiPages++; counts.edit().putInt("ai", aiPages).apply() } else if (e.message != complained) { complained = e.message.orEmpty(); message = "${e.message} Reading on without the AI." } } }
+        Ai.told = { e -> if (e != null) Journal.trouble("AI: ${e.message}"); viewModelScope.launch { if (e == null) { complained = ""; aiPages++; counts.edit().putInt("ai", aiPages).apply() } else if (e.message != complained) { complained = e.message.orEmpty(); message = "${e.message} Reading on without the AI." } } }
         viewModelScope.launch { val k = withContext(Dispatchers.IO) { keys.get(m) }; Ai.rest = 0; Ai.now = k?.let { Ai(m, it, s.aiModel, s.aiBase) } } }
-    init { setAi() }
+    init { setAi(); canReport = keys.has(Report.KEY); if (Journal.crash != null) message = "Bookworm stopped by itself last time. You can report it under Settings, Help." }
     fun pickMaker(m: Maker) { if (m == maker) return; aiJob?.cancel(); aiBusy = false; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiFrom = m.name, aiModel = "") }; setAi() }
     fun pickAi(name: String) { aiSaid = null; settings { it.copy(aiModel = name) }; setAi() }
     fun useAi(on: Boolean) { if (on && memory.settings.aiModel.isEmpty()) { aiSaid = false to "Try it first, so that you know it works."; return }; settings { it.copy(ai = on) }; setAi() }
@@ -483,7 +517,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var farKey by mutableStateOf(keys.has(FAR)); private set
     private var farJob: Job? = null; private var farTold = false; private var farSet: Job? = null
     private fun setFar() { val s = memory.settings; farSet?.cancel(); Far.rest = 0; farTold = false; if (s.farBase.isEmpty()) { Far.now = null; return }
-        Far.told = { e -> viewModelScope.launch { if (e == null) farTold = false else if (!farTold) { farTold = true; message = "${e.message} Another voice reads on until it is back." } } }
+        Far.told = { e -> if (e != null) Journal.trouble("Voice on a computer: ${e.message}"); viewModelScope.launch { if (e == null) farTold = false else if (!farTold) { farTold = true; message = "${e.message} Another voice reads on until it is back." } } }
         farSet = viewModelScope.launch { val k = withContext(Dispatchers.IO) { keys.get(FAR) }.orEmpty(); Far.now = Far(s.farBase, k, s.farModel, s.farVoice, s.farStyle) } }
     init { setFar() }
     /** Has the computer say a line. Only what has worked once is kept. */
@@ -525,7 +559,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     init { memory.open?.let { id -> if (memory.settings.resume) book(id)?.let { open(it) } else change { it.copy(open = null) } } }
 
     /** Books from before the app could sort them find their place the first time it starts. */
-    fun sortNew() { if (memory.settings.sort) sort(loose.filter { it.id !in memory.found }) }
+    fun sortNew() { viewModelScope.launch {
+        for (b in books) if (b.format == Format.PDF && b.id !in memory.strips) { look(b); delay(60) }
+        if (memory.settings.sort) sort(loose.filter { it.id !in memory.found }) } }
+
+    // ---- comics that come as a PDF ----
+    private val looks = kotlinx.coroutines.sync.Mutex()
+    /** Finds out from its pages, once, whether a PDF is a comic. */
+    private suspend fun look(b: Book) { if (b.format != Format.PDF) return; looks.lock(); try { if (b.id in memory.strips) return; val yes = withContext(Dispatchers.IO) { Comics.drawn(getApplication(), raw(b)) } ?: return; if (memory.imported.any { it.id == b.id } && b.id !in memory.strips) isComic(b, yes) } finally { looks.unlock() } }
+    /** Treats a PDF as a comic from now on, or no longer. */
+    fun isComic(b: Book, yes: Boolean) { if (b.format != Format.PDF || memory.strips[b.id] == yes) return; if (narrator.book?.id == b.id && b.comic != yes) narrator.stop(); change { it.copy(strips = it.strips + (b.id to yes)) }; if (reading?.id == b.id) reading = book(b.id); if (detail?.id == b.id) detail = book(b.id) }
+    /** Shows a book that is being read aloud: a comic on its own pages, which fill the screen, any other on the narrator's. */
+    fun show(b: Book) { if (!b.comic) { stage = true; return }; stage = false; if (reading?.id != b.id) openAt(b, memory.heard[b.id] ?: memory.position[b.id] ?: 0) }
 
     override fun onCleared() { narrator.stop(); saving?.cancel(); store.save(memory) }
 }

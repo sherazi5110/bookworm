@@ -70,7 +70,7 @@ private fun ColumnScope.FarSettings(model: AppModel) {
 
 /** A line to write in. */
 @Composable
-private fun Entry(title: String, text: String, hint: String, secret: Boolean = false, onChange: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun Entry(title: String, text: String, hint: String, secret: Boolean = false, onChange: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     val look = LocalLook.current; Words(title, 17.sp, weight = FontWeight.SemiBold)
     Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(look.chip).padding(horizontal = 20.dp, vertical = 14.dp)) {
         if (text.isEmpty()) Words(hint, 17.sp, color = look.soft)

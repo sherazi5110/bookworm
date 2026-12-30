@@ -14,7 +14,11 @@ data class Book(
     val filePath: String? = null,
     val rtl: Boolean = false,       // opens from the right, as Arabic, Urdu, Persian and Hebrew books do
     val style: CoverStyle? = null,  // the reader's own changes
+    val drawn: Boolean = false,     // a PDF whose pages are those of a comic
 ) {
+    /** Told in panels and balloons. */
+    val comic: Boolean get() = format == Format.CBZ || drawn
+
     /** Names this book's pictures: a changed cover is a new picture. */
     val look: String get() = "$id~${title.hashCode()}~${style?.hashCode() ?: ""}" + if (rtl) "~r" else ""
 
@@ -48,6 +52,7 @@ data class Settings(
     val follow: Boolean = true, val lit: Boolean = true, // pages turn with the voice; the line being said is lit
     val loud: Float = 1f, // the narrator's voice, beside the music
     val scenes: Boolean = true, val stir: Float = .5f, // the sounds of what happens in the story, and how loud they are
+    val mute: Set<String> = emptySet(), // kinds of sounds that are not wanted
     val captions: Captions = Captions(),
     val bare: Boolean = true, val skim: Boolean = true, val skipBefore: Boolean = false, val recite: Boolean = true, // left unread: page numbers and running titles; covers, publishers' pages and contents; introductions. Poems are recited
     val sort: Boolean = true, // books find their own section
@@ -94,5 +99,6 @@ data class Memory(
     val order: Map<String, List<String>> = emptyMap(), // books in the order the reader has stood them in, for each section; under "Rows", the shelves the reader has begun and the empty ones before them
     val skips: Map<String, List<IntRange>> = emptyMap(), // pages or chapters the narrator leaves out
     val facts: Map<String, Facts> = emptyMap(), // what was looked up about a book, or written in by the reader
+    val strips: Map<String, Boolean> = emptyMap(), // PDFs that were looked at: whether they are comics
     val open: String? = null,                // the book that was open when the app was last seen
 )

@@ -55,6 +55,10 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletComicTest : Walk() { @Test fun comics() = comics("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFarTest : Walk() { @Test fun far() = far("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFarTest : Walk() { @Test fun far() = far("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneHelpTest : Walk() { @Test fun help() = help("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletHelpTest : Walk() { @Test fun help() = help("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneSoundsTest : Walk() { @Test fun sounds() = sounds("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletSoundsTest : Walk() { @Test fun sounds() = sounds("tablet") }
 abstract class Walk {
     // the drawing library looks up its classes once, and has to do it from this thread
     init { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4)) }
@@ -245,7 +249,7 @@ abstract class Walk {
             panels.forEachIndexed { i, r -> q.color = shades[(i + n) % 4]; val x = r.left * 800; val y = r.top * 1200; c.drawRect(x, y, r.right * 800, r.bottom * 1200, q); q.color = 0xFF33261E.toInt(); c.drawCircle(x + 130, y + 240, 46f, q); c.drawCircle(r.right * 800 - 110, y + 250, 42f, q); q.color = -1; c.drawOval(x + 24, y + 24, x + 300, y + 120, q); q.color = 0xFF111111.toInt(); q.textSize = 30f; c.drawText("PAGE ${n + 1} PANEL ${i + 1}", x + 48, y + 82, q) }
             z.putNextEntry(java.util.zip.ZipEntry("p$n.png")); b.compress(Bitmap.CompressFormat.PNG, 100, z); z.closeEntry() } }
         val b = Book("comic", "Four Panels", "Nobody", "Comics", 0xFF335577.toInt(), app.bookworm.data.Format.CBZ, 5, 130, 200, filePath = f.path); val dir = app.bookworm.voice.Cast.home(ctx, b).apply { mkdirs() }
-        for (n in 0..4) File(dir, "comic-$n.json").writeText(org.json.JSONObject().put("by", "eye").put("rtl", false).put("panels", org.json.JSONArray(panels.map { org.json.JSONArray(listOf(it.left, it.top, it.right, it.bottom).map { v -> v.toDouble() }) })).put("bubbles", org.json.JSONArray(panels.mapIndexed { i, r -> org.json.JSONObject().put("text", "Page ${n + 1}, panel ${i + 1}, somebody talks.").put("box", org.json.JSONArray(listOf(r.left + .03, r.top + .02, r.left + .375, r.top + .1))).put("who", listOf(app.bookworm.voice.NARRATOR, 0, 1, app.bookworm.voice.UNSEEN)[i]) })).toString())
+        for (n in 0..4) File(dir, "comic-$n.json").writeText(org.json.JSONObject().put("by", "eye3").put("rtl", false).put("panels", org.json.JSONArray(panels.map { org.json.JSONArray(listOf(it.left, it.top, it.right, it.bottom).map { v -> v.toDouble() }) })).put("bubbles", org.json.JSONArray(panels.mapIndexed { i, r -> org.json.JSONObject().put("text", "Page ${n + 1}, panel ${i + 1}, somebody talks.").put("box", org.json.JSONArray(listOf(r.left + .03, r.top + .02, r.left + .375, r.top + .1))).put("who", listOf(app.bookworm.voice.NARRATOR, 0, 1, app.bookworm.voice.UNSEEN)[i]) })).toString())
         app.bookworm.voice.Cast(dir).apply { roles += app.bookworm.voice.Role(0, "", .05f, 6); roles += app.bookworm.voice.Role(1, "Tom", -.05f, 4); save(); for ((i, r) in roles.withIndex()) Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).let { m -> m.eraseColor(shades[i]); face(r.id).outputStream().use { m.compress(Bitmap.CompressFormat.JPEG, 90, it) } } }
         val m = model; val packs = app.bookworm.voice.PACKS.filter { it.id == "story" } + app.bookworm.voice.COMIC; for (k in packs) for (q in k.parts) m.voices.file(k, q).let { t -> t.parentFile!!.mkdirs(); java.io.RandomAccessFile(t, "rw").use { it.setLength(q.bytes) } }; m.voices.look()
         val story = app.bookworm.voice.VOICES.first { it.pack == "story" && !it.woman }; val n = voice(); m.settings { it.copy(voices = mapOf("en" to story.id)) }; m.fill(m.books.take(12) + b); settle()
@@ -259,9 +263,10 @@ abstract class Walk {
         rule.onRoot().performTouchInput { click(center) }; ready(); press("Zoom, light and colours"); shot("$p-comic-look"); rule.onAllNodesWithText("Panels").onLast().performClick(); settle(); assertEquals(1, m.memory.settings.comic); press("Done"); ready(); rule.onRoot().performTouchInput { click(center) }; ready(); shot("$p-comic-panel1")
         val onScreen = if (p == "tablet") 8 else 4; for (i in 2..onScreen) { tapAt(.92f); assertEquals("panel $i is on the same page", first, page()); if (i <= 3) shot("$p-comic-panel$i") }; tapAt(.92f); ready(); assertNotEquals("after the last panel the page turns", first, page()); shot("$p-comic-panel-next"); tapAt(.08f); ready(); assertEquals("and back", first, page()); shot("$p-comic-panel-back")
         // ---- read aloud: the panel goes along with the voice ----
-        n.start(b, 0); wait("it speaks") { n.now != null }; ready(); assertNull("nothing is missing", n.need); shot("$p-comic-told"); m.stage = true; ready(); shot("$p-comic-stage")
-        rule.onNodeWithContentDescription("Who speaks").performScrollTo(); press("Who speaks"); ready(); shot("$p-comic-who"); val had = n.cast!!.voice(1, n.voice!!, n.company()).first; val other = n.company().first { it.id != had.id && it.id != n.voice!!.id }
-        press("Tom, read by ${had.name}"); shot("$p-comic-who-open"); press(other.name); ready(); assertEquals(other.id, n.cast!!.voice(1, n.voice!!, n.company()).first.id); rule.onAllNodesWithContentDescription("Tom, read by ${other.name}").onLast().assertExists(); press("Close"); m.stage = false; n.stop(); ready()
+        n.start(b, 0); wait("it speaks") { n.now != null }; ready(); assertNull("nothing is missing", n.need); shot("$p-comic-told"); assertFalse("the comic stays open, all over the screen", m.stage); rule.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
+        tapAt(.5f); shot("$p-comic-peek"); assertTrue("a tap shows the small player", rule.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().isNotEmpty()); press("Show everything there is to press"); ready(); shot("$p-comic-controls")
+        rule.onNodeWithText("Who speaks").performScrollTo().performClick(); ready(); shot("$p-comic-who"); val had = n.cast!!.voice(1, n.voice!!, n.company()).first; val other = n.company().first { it.id != had.id && it.id != n.voice!!.id }
+        press("Tom, read by ${had.name}"); shot("$p-comic-who-open"); press(other.name); ready(); assertEquals(other.id, n.cast!!.voice(1, n.voice!!, n.company()).first.id); rule.onAllNodesWithContentDescription("Tom, read by ${other.name}").onLast().assertExists(); n.stop(); ready(); rule.onRoot().performTouchInput { click(Offset(width * .5f, height * .2f)) }; ready()
         // ---- one long strip ----
         m.settings { it.copy(comic = 2) }; ready(); shot("$p-comic-strip"); val strip = rule.onNodeWithContentDescription("All pages, one under another"); val was = m.memory.position["comic"]; strip.performTouchInput { swipe(Offset(width * .5f, height * .85f), Offset(width * .5f, height * .1f), 250) }; ready(); strip.performTouchInput { swipe(Offset(width * .5f, height * .85f), Offset(width * .5f, height * .1f), 250) }; ready(); shot("$p-comic-strip-on"); assertNotEquals("the place is kept", was, m.memory.position["comic"]); println("AWARD $p strip: $was to ${m.memory.position["comic"]}")
         // ---- from the other side ----
@@ -285,6 +290,28 @@ abstract class Walk {
         said("How to set it up").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); rule.onNodeWithText("The sentences being read", substring = true).performScrollTo(); shot("$p-far-steps"); model.setNight(true); settle(); shot("$p-far-night"); model.setNight(false)
         model.settingsTab = 2; settle(); card(0); said("The voice on your computer").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); assertEquals("far", model.memory.settings.voices["en"]); assertEquals("far", model.narrator.best("en")!!.id); shot("$p-far-chosen")
         model.dropFar(); settle(); assertEquals(null, model.memory.settings.voices["en"]); rule.onAllNodesWithText("The voice on your computer").assertCountEquals(0)
+    }
+
+    /** The log, and a report written, looked over and sent. */
+    protected fun help(p: String) {
+        val b = model.books.first { it.title == "Treasure Island" }; model.open(b, null); settle(); model.closeBook(); model.setNight(true); settle(); model.setNight(false); Thread.sleep(1300); settle(); Journal.trouble("The words of a page", java.io.IOException("/data/user/0/app/files/Treasure Island.pdf: broken"))
+        fun card(i: Int) { rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onFirst().performScrollToIndex(i); settle() }
+        fun press(t: String) { rule.onNode(hasText(t) or hasContentDescription(t)).performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        model.tab = Tab.Settings; model.settingsTab = 6; settle(); shot("$p-help")
+        var link = ""; model.reportLink("It broke", true) { l, _ -> link = l }; settle(); assertTrue(link, link.startsWith("https://github.com/sherazi5110/bookworm/issues/new?title=It%20broke&body=")); assertFalse(link, "Treasure" in link)
+        rule.onNodeWithContentDescription("What went wrong?").performTextInput("The voice stops at the end of page 3.\nI expected it to read on."); press("See what is sent"); rule.onNodeWithContentDescription("What is sent").performScrollTo(); shot("$p-help-seen")
+        val r = model.report("x", true); assertTrue(r, "Opened «a book»" in r && "PROBLEM" in r); assertFalse(r, "Treasure" in r); press("Hide it")
+        press("Use a GitHub key"); shot("$p-help-key"); model.keys = app.bookworm.voice.Keys(rule.activity) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }; model.keepReportKey("github_pat_11AAAA"); settle(); assertTrue("the key is kept", model.canReport); val sent = ArrayList<String>(); model.post = { k, t, x -> sent += k; sent += t; sent += x; if (sent.size > 3) "https://github.com/sherazi5110/bookworm/issues/7" else throw ReportTrouble("GitHub cannot be reached. Is the internet on?") }
+        press("Send to GitHub"); assertEquals(false, model.reported?.first); shot("$p-help-failed"); press("Send to GitHub"); assertEquals(true to "https://github.com/sherazi5110/bookworm/issues/7", model.reported); assertEquals("github_pat_11AAAA", sent[0]); assertEquals("The voice stops at the end of page 3.", sent[1]); assertFalse("github_pat" in sent[2]); shot("$p-help-sent")
+        assertFalse("the key is in no log", Journal.read().any { "github_pat" in it }); card(1); shot("$p-log"); model.setNight(true); settle(); shot("$p-log-night"); model.setNight(false); model.dropReportKey(); assertFalse(model.canReport)
+    }
+
+    /** The list of all sounds: a kind is opened, a sound tried, a kind turned off. */
+    protected fun sounds(p: String) {
+        model.tab = Tab.Settings; model.settingsTab = 2; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(5); settle()
+        fun press(t: String) { rule.onNodeWithContentDescription(t).performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        shot("$p-sounds"); press("Hear 11"); rule.onNodeWithContentDescription("Church bells").performScrollTo(); shot("$p-sounds-faith"); press("Church bells"); press("Close")
+        press("Horror"); assertEquals(setOf("horror"), model.memory.settings.mute); shot("$p-sounds-off"); press("Horror"); assertEquals(emptySet<String>(), model.memory.settings.mute); model.setNight(true); rule.onAllNodesWithContentDescription("Hear 15").onLast().performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); shot("$p-sounds-night"); model.setNight(false)
     }
 
     /** The five parts of the settings, and a book being read aloud. */

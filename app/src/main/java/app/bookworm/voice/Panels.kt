@@ -16,9 +16,76 @@ object Panels {
     }
 
     /** The panels of a page, in parts of its size; the whole page if they cannot be told apart. */
-    fun find(page: Bitmap): List<RectF> {
+    fun find(page: Bitmap, tight: Boolean = false): List<RectF> {
         val k = 500f / max(page.width.toFloat(), page.height * .7f); val w = (page.width * k).roundToInt().coerceAtLeast(8); val h = (page.height * k).roundToInt().coerceAtLeast(8)
-        val s = shrink(page, w, h); val px = IntArray(w * h); s.getPixels(px, 0, w, 0, 0, w, h); if (s !== page) s.recycle(); return find(px, w, h)
+        val s = shrink(page, w, h); val px = IntArray(w * h); s.getPixels(px, 0, w, 0, 0, w, h); if (s !== page) s.recycle(); return slice(px, w, h, find(px, w, h), tight)
+    }
+
+    // ---- slanted panels, and those that run off the page ----
+    /** Four sides: the flat ones by their height at the left and right rim, the steep ones by their place at the top and the bottom. */
+    private class Piece(val top: Pair<Float, Float>, val foot: Pair<Float, Float>, val left: Pair<Float, Float>, val right: Pair<Float, Float>)
+
+    /** Cuts [from] on along every pale strip that runs right through it, level or aslant. If [tight], a slanted piece ends in the middle of its slope, so that neighbours do not overlap. */
+    private fun slice(px: IntArray, w: Int, h: Int, from: List<RectF>, tight: Boolean): List<RectF> {
+        val rim = ArrayList<Int>(); for (y in 0 until h) for (x in 0 until w) if (x < 3 || y < 3 || x >= w - 3 || y >= h - 3) rim += px[y * w + x]
+        fun mid(shift: Int) = rim.map { it shr shift and 255 }.sorted()[rim.size / 2]
+        val cr = mid(16); val cg = mid(8); val cb = mid(0)
+        fun like(c: Int) = abs((c shr 16 and 255) - cr) < 30 && abs((c shr 8 and 255) - cg) < 30 && abs((c and 255) - cb) < 30
+        val even = rim.count(::like) > rim.size * .7f
+        val pale = BooleanArray(w * h) { val c = px[it]; val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255; min(r, min(g, b)) > 205 && max(r, max(g, b)) - min(r, min(g, b)) < 28 || even && like(c) }
+        val out = ArrayList<RectF>(); for (r in from) cut(pale, w, h, Piece(r.top * h to r.top * h, r.bottom * h to r.bottom * h, r.left * w to r.left * w, r.right * w to r.right * w), tight, out, 0)
+        val good = out.filter { r -> if (r.width() < .05f * w || r.height() < .03f * h) return@filter false; var n = 0; var all = 0; for (y in r.top.toInt() until min(h, r.bottom.toInt())) for (x in r.left.toInt() until min(w, r.right.toInt())) { all++; if (pale[y * w + x]) n++ }; n < all * .94f }
+        return if (good.size <= from.size) from else good.map { RectF(it.left / w, it.top / h, it.right / w, it.bottom / h) }
+    }
+
+    private fun cut(pale: BooleanArray, w: Int, h: Int, q: Piece, tight: Boolean, out: ArrayList<RectF>, deep: Int) {
+        fun at(s: Pair<Float, Float>, t: Float, n: Int) = s.first + (s.second - s.first) * t / n
+        fun corner(flat: Pair<Float, Float>, steep: Pair<Float, Float>): FloatArray { var x = steep.first; var y = 0f; repeat(4) { y = at(flat, x, w); x = at(steep, y, h) }; return floatArrayOf(x, y) }
+        val tl = corner(q.top, q.left); val tr = corner(q.top, q.right); val bl = corner(q.foot, q.left); val br = corner(q.foot, q.right); val high = (bl[1] - tl[1] + br[1] - tr[1]) / 2; val broad = (tr[0] - tl[0] + br[0] - bl[0]) / 2
+        /** The best strip from side to side: its two ends. */
+        fun strip(flat: Boolean): FloatArray? {
+            val a0 = tl; val a1 = if (flat) bl else tr; val b0 = if (flat) tr else bl; val b1 = br; val n = (if (flat) broad else high).toInt(); val size = (if (flat) high else broad).toInt(); val least = max(12f, if (flat) .06f * h else .10f * w).toInt(); if (size < 2 * least || n < 20) return null
+            val lean = min(.17f * n, size * .45f).toInt(); var best: FloatArray? = null; var top = 0f; val share = FloatArray(size); val step = max(1, n / 160); val jump = max(1, n / 200)
+            for (s in -lean..lean step step) {
+                for (p in 0 until size) { val e = p + s; share[p] = if (p < least || p > size - least || e < least || e > size - least) -1f else { val u = p / size.toFloat(); val v = e / size.toFloat(); val ax = a0[0] + (a1[0] - a0[0]) * u; val ay = a0[1] + (a1[1] - a0[1]) * u; val bx = b0[0] + (b1[0] - b0[0]) * v; val by = b0[1] + (b1[1] - b0[1]) * v
+                    var hit = 0; var all = 0; var i = 0; while (i < n) { val t = (i + .5f) / n; if (pale[(ay + (by - ay) * t).toInt().coerceIn(0, h - 1) * w + (ax + (bx - ax) * t).toInt().coerceIn(0, w - 1)]) hit++; all++; i += jump }; hit / all.toFloat() } }
+                for (p in 0 until size) { val f = share[p]; if (f < .8f || f - abs(s) / n.toFloat() * .05f <= top) continue
+                    // a strip with drawings on both sides, not a bright wall
+                    if (f < .97f) { var g = 1; while (p + g < size && share[p + g] > .75f * f) g++; var k = 1; while (p - k >= 0 && share[p - k] > .75f * f) k++; if (g + k - 1 > .035f * max(w, h)) continue }
+                    top = f - abs(s) / n.toFloat() * .05f; val u = p / size.toFloat(); val v = (p + s) / size.toFloat(); best = floatArrayOf(a0[0] + (a1[0] - a0[0]) * u, a0[1] + (a1[1] - a0[1]) * u, b0[0] + (b1[0] - b0[0]) * v, b0[1] + (b1[1] - b0[1]) * v) }
+            }
+            return best
+        }
+        val flat = if (deep < 8) strip(true) else null; val c = flat ?: if (deep < 8) strip(false) else null
+        if (c == null) { out += if (tight) RectF((tl[0] + bl[0]) / 2, (tl[1] + tr[1]) / 2, (tr[0] + br[0]) / 2, (bl[1] + br[1]) / 2) else RectF(min(tl[0], bl[0]).coerceAtLeast(0f), min(tl[1], tr[1]).coerceAtLeast(0f), max(tr[0], br[0]).coerceAtMost(w.toFloat()), max(bl[1], br[1]).coerceAtMost(h.toFloat())); return }
+        if (flat != null) { val k = (c[3] - c[1]) / (c[2] - c[0]); val s = c[1] - k * c[0] to c[1] + k * (w - c[0]); cut(pale, w, h, Piece(q.top, s, q.left, q.right), tight, out, deep + 1); cut(pale, w, h, Piece(s, q.foot, q.left, q.right), tight, out, deep + 1) }
+        else { val k = (c[2] - c[0]) / (c[3] - c[1]); val s = c[0] - k * c[1] to c[0] + k * (h - c[1]); cut(pale, w, h, Piece(q.top, q.foot, q.left, s), tight, out, deep + 1); cut(pale, w, h, Piece(q.top, q.foot, s, q.right), tight, out, deep + 1) }
+    }
+
+    // ---- which balloon comes next ----
+    private val RUNS = Regex("(…|\\.\\.\\.|—|,)[\"”]?$"); private val ON = Regex("^[\"“]?(…|\\.\\.\\.|—|\\p{Ll})"); private val LONG = Regex("\\p{L}{6,}")
+    private fun gap(a: RectF, b: RectF) = kotlin.math.hypot(max(0f, max(a.left - b.right, b.left - a.right)), max(0f, max(a.top - b.bottom, b.top - a.bottom)))
+
+    /**
+     * The balloons of one panel in the order they are said. The eye goes from the top to the bottom and from the side the book is read from,
+     * but rather on to a balloon that hangs on the last one than across the picture; what is said counts too. Of all the ways through the
+     * panel, the one with the least against it. [tall] is how high the page is for its width.
+     */
+    fun <T> talk(l: List<T>, rtl: Boolean, tall: Float, box: (T) -> RectF, text: (T) -> String): List<T> {
+        val n = l.size; if (n < 2) return l; if (n > 12) return order(l, rtl, .3f, box)
+        val b = l.map { box(it).let { r -> if (rtl) RectF(1 - r.right, r.top * tall, 1 - r.left, r.bottom * tall) else RectF(r.left, r.top * tall, r.right, r.bottom * tall) } }
+        /** How wrong it is to read [i] before [j]. */
+        fun early(i: Int, j: Int): Float { val a = b[i]; val c = b[j]; val v = (min(a.bottom, c.bottom) - max(a.top, c.top)) / min(a.height(), c.height()).coerceAtLeast(1e-4f); val h = (min(a.right, c.right) - max(a.left, c.left)) / min(a.width(), c.width()).coerceAtLeast(1e-4f)
+            val under = a.centerY() > c.centerY(); val after = c.centerX() < a.centerX() && h < .5f
+            return if (v < .15f) { if (under) 1f else 0f } else if (v > .6f || h < .1f && v > .45f) { if (after) 1f else if (under && h >= .5f) .4f else 0f } else (if (under) .12f else 0f) + if (after) .06f else 0f }
+        val e = Array(n) { i -> FloatArray(n) { j -> if (i == j) 0f else early(i, j) } }; val rare = l.map { t -> LONG.findAll(text(t).lowercase()).map { it.value }.toSet() }; val hang = Array(n) { i -> BooleanArray(n) { j -> gap(b[i], b[j]) < .014f } }
+        val way = Array(n) { i -> FloatArray(n) { j -> gap(b[i], b[j]) - (if (RUNS.containsMatchIn(text(l[i])) && ON.containsMatchIn(text(l[j]))) .1f else 0f) - if (rare[i].any { it in rare[j] }) .04f else 0f } }
+        val cost = Array(1 shl n) { FloatArray(n) { Float.MAX_VALUE } }; val came = Array(1 shl n) { IntArray(n) { -1 } }; for (i in 0 until n) cost[1 shl i][i] = e[i].sum()
+        for (m in 1 until (1 shl n)) for (i in 0 until n) { val c = cost[m][i]; if (c == Float.MAX_VALUE) continue
+            for (j in 0 until n) { if (m shr j and 1 != 0) continue; var x = c + way[i][j]
+                for (k in 0 until n) if (k != j && m shr k and 1 == 0) x += if (hang[i][j] && b[i].top <= b[k].bottom) min(e[j][k], .15f) else e[j][k]
+                val to = m or (1 shl j); if (x < cost[to][j]) { cost[to][j] = x; came[to][j] = i } } }
+        var m = (1 shl n) - 1; var i = (0 until n).minByOrNull { cost[m][it] }!!; val out = ArrayList<T>(); while (i >= 0) { out += l[i]; val p = came[m][i]; m = m and (1 shl i).inv(); i = p }; return out.asReversed()
     }
 
     fun find(px: IntArray, w: Int, h: Int): List<RectF> {

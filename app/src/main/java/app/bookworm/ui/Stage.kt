@@ -122,7 +122,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     // ---- what it says ----
     val words: @Composable (Modifier) -> Unit = { m ->
         Box(m, Alignment.Center) {
-            if (n.waiting || now == null && n.playing) Words("Getting ready…", 20.sp, weight = FontWeight.SemiBold, color = look.soft)
+            if (n.waiting || now == null && n.playing) Words(n.waits, 20.sp, weight = FontWeight.SemiBold, color = look.soft)
             else if (now == null) Words(if (n.need != null) "" else "Press play, or tap a word in the book", 20.sp, weight = FontWeight.SemiBold, color = look.soft)
             else if (set.captions.on) Subtitle(heard, set.captions, n.lang, Modifier.fillMaxSize(), if (lying) .72f else if (wide) 1.42f else 1f, set.hand)
         }
@@ -135,7 +135,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     val chips: @Composable (Modifier) -> Unit = { m ->
         val l = leaves; val marks = model.memory.marks[book.id].orEmpty(); val here = l?.let { it.pages.positionOf(it.at) to if (it.at + 2 < it.pages.count) it.pages.positionOf(it.at + 2) else Int.MAX_VALUE }; val on = here?.let { (a, b) -> marks.firstOrNull { it in a until b } }
         Row(m.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Pill("Voice", Icons.speak) { open = "Voice" }; if (book.format == Format.CBZ) Pill("Who speaks", Icons.captions) { open = "Who speaks" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Sounds", Icons.bell) { open = "Sounds" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
+            Pill("Voice", Icons.speak) { open = "Voice" }; if (book.comic) Pill("Who speaks", Icons.captions) { open = "Who speaks" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Sounds", Icons.bell) { open = "Sounds" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
             Pill(if (set.pace == 1f) "Speed" else "${String.format(java.util.Locale.US, "%.2f", set.pace).trimEnd('0').trimEnd('.')}×", Icons.speed) { open = "Speed" }; Pill(n.sleep?.let { if (it < 0) "Chapter" else "${((it - android.os.SystemClock.elapsedRealtime()) / 60_000f).roundToInt().coerceAtLeast(1)} min" } ?: "Timer", Icons.clock, n.sleep != null) { open = "Timer" }
             Pill(if (on != null) "Marked" else "Bookmark", Icons.mark, on != null) { model.mark(book, on ?: now?.let { if (it.page >= 0) it.page else it.from } ?: here?.first ?: 0) }
         }
@@ -178,7 +178,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
             else {
                 Column(Modifier.fillMaxSize().padding(top = bar, bottom = bottom + if (wide) 250.dp else 278.dp)) { words(Modifier.weight(if (wide) .62f else .72f).fillMaxWidth().padding(horizontal = if (wide) 60.dp else 18.dp)); Spacer(Modifier.weight(1f)) }
                 Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 980.dp).fillMaxWidth().padding(horizontal = if (wide) 28.dp else 18.dp).padding(bottom = bottom + 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                    if (wide) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) { names(Modifier.weight(1f), Alignment.Start); chips(Modifier) } else { names(Modifier.fillMaxWidth(), Alignment.Start); chips(Modifier.fillMaxWidth()) }
+                    if (wide) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) { names(Modifier.weight(1f), Alignment.Start); chips(Modifier.weight(1.9f, false)) } else { names(Modifier.fillMaxWidth(), Alignment.Start); chips(Modifier.fillMaxWidth()) }
                     along(Modifier.fillMaxWidth()); player(Modifier.fillMaxWidth())
                 }
             }

@@ -41,6 +41,7 @@ object Sorter {
         "Novels" to "jane austen|charles dickens|leo tolstoy|dostoevsky|dostoyevsky|charlotte bronte|emily bronte|george eliot|thomas hardy|mark twain|f scott fitzgerald|ernest hemingway|virginia woolf|james joyce|john steinbeck|george orwell|harper lee|gabriel garcia marquez|victor hugo|gustave flaubert|honore de balzac|emile zola|marcel proust|franz kafka|thomas mann|hermann hesse|haruki murakami|paulo coelho|khaled hosseini|oscar wilde|henry james|edith wharton|cervantes|umberto eco|elena ferrante|colleen hoover|nicholas sparks|kazuo ishiguro|toni morrison|chekhov|turgenev|albert camus|j d salinger|herman melville",
     )
 
+    private val PUBLISHERS = Regex("(?i)^(marvel|dc comics|image comics|dark horse comics|idw publishing|viz media|boom! studios|dynamite entertainment|valiant|kodansha comics|yen press|tokyopop|seven seas)\\b")
     private fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase().replace('’', '\'')
     private class Mark(val text: String, val whole: Boolean)
     private val marks = WORDS.mapValues { (_, l) -> l.split(' ').map { w -> Mark(plain(w.trimEnd('*')).replace('-', ' '), w.endsWith('*')) } }
@@ -53,8 +54,8 @@ object Sorter {
     }
 
     /** The section for a book, or null. [sample] is its first pages. */
-    fun section(title: String, author: String, f: Facts, sample: String, format: Format, rtl: Boolean): String? {
-        if (format == Format.CBZ) return "Comics"
+    fun section(title: String, author: String, f: Facts, sample: String, format: Format, rtl: Boolean, comic: Boolean = false): String? {
+        if (format == Format.CBZ || comic || PUBLISHERS.containsMatchIn(f.publisher)) return "Comics"
         if (rtl || Script.arabic(title) || Script.arabic(sample) || f.language in setOf("Urdu", "Arabic", "Persian")) return "Eastern"
         val score = HashMap<String, Float>(); fun add(m: Map<String, Int>, by: Float, top: Float = 99f) = m.forEach { (k, n) -> if (n > 0) score[k] = (score[k] ?: 0f) + minOf(n * by, top) }
         add(count(f.subjects.joinToString(" | "), 3), 10f, 34f); add(count(title, 1), 9f, 18f); add(count(f.about.take(1500), 2), 2.2f, 9f)
