@@ -158,11 +158,12 @@ class Ai(val maker: Maker, private val key: String, val model: String, base: Str
 /** Keeps the keys: locked with a key of the device's own that never leaves it, and in no backup of the app. */
 class Keys(context: Context, private val lock: () -> SecretKey = ::device) {
     private val shelf = context.getSharedPreferences("keys", Context.MODE_PRIVATE)
-    fun has(m: Maker) = shelf.contains(m.name)
-    fun get(m: Maker): String? = try { shelf.getString(m.name, null)?.split('.')?.let { (iv, t) -> val c = Cipher.getInstance(WAY); c.init(Cipher.DECRYPT_MODE, lock(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))); c.doFinal(Base64.decode(t, Base64.NO_WRAP)).decodeToString() } } catch (_: Exception) { null }
+    fun has(m: Maker) = has(m.name); fun get(m: Maker) = get(m.name); fun put(m: Maker, key: String) = put(m.name, key); fun drop(m: Maker) = drop(m.name)
+    fun has(m: String) = shelf.contains(m)
+    fun get(m: String): String? = try { shelf.getString(m, null)?.split('.')?.let { (iv, t) -> val c = Cipher.getInstance(WAY); c.init(Cipher.DECRYPT_MODE, lock(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))); c.doFinal(Base64.decode(t, Base64.NO_WRAP)).decodeToString() } } catch (_: Exception) { null }
     /** Whether it could be kept. */
-    fun put(m: Maker, key: String): Boolean = try { val c = Cipher.getInstance(WAY); c.init(Cipher.ENCRYPT_MODE, lock()); val t = c.doFinal(key.trim().toByteArray()); shelf.edit().putString(m.name, Base64.encodeToString(c.iv, Base64.NO_WRAP) + "." + Base64.encodeToString(t, Base64.NO_WRAP)).apply(); true } catch (_: Exception) { false }
-    fun drop(m: Maker) = shelf.edit().remove(m.name).apply()
+    fun put(m: String, key: String): Boolean = try { val c = Cipher.getInstance(WAY); c.init(Cipher.ENCRYPT_MODE, lock()); val t = c.doFinal(key.trim().toByteArray()); shelf.edit().putString(m, Base64.encodeToString(c.iv, Base64.NO_WRAP) + "." + Base64.encodeToString(t, Base64.NO_WRAP)).apply(); true } catch (_: Exception) { false }
+    fun drop(m: String) = shelf.edit().remove(m).apply()
     companion object {
         private const val WAY = "AES/GCM/NoPadding"
         private fun device(): SecretKey { val s = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }; (s.getKey("bookworm-keys", null) as? SecretKey)?.let { return it }

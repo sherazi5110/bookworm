@@ -21,7 +21,7 @@ class Part(val name: String, val url: String, val bytes: Long, val sha: String)
 class Pack(val id: String, val name: String, val note: String, val kind: Kind, val langs: Set<String>, val parts: List<Part>) { val bytes = parts.sumOf { it.bytes } }
 
 /** Someone who can read aloud. [pace] and [tone] make a voice slower or deeper than it was recorded. */
-class Voice(val id: String, val name: String, val note: String, val pack: String, val n: Int, val langs: Set<String>, val pace: Float = 1f, val tone: Float = 1f) { val woman get() = note.contains("woman", true); fun slow(by: Float) = Voice(id, name, note, pack, n, langs, pace * by, tone) }
+class Voice(val id: String, val name: String, val note: String, val pack: String, val n: Int, val langs: Set<String>, val pace: Float = 1f, val tone: Float = 1f, val style: String? = null) { val woman get() = note.contains("woman", true); fun slow(by: Float) = Voice(id, name, note, pack, n, langs, pace * by, tone, style); fun like(style: String) = Voice(id, name, note, pack, n, langs, pace, tone, style) }
 
 /** Languages by their code, each written in its own letters. */
 val LANGUAGES = linkedMapOf("en" to "English", "fr" to "Français", "es" to "Español", "it" to "Italiano", "de" to "Deutsch", "pt" to "Português", "el" to "Ελληνικά", "ur" to "اردو", "hi" to "हिन्दी", "fa" to "فارسی", "ar" to "العربية", "zh" to "中文", "ja" to "日本語", "ko" to "한국어", "tr" to "Türkçe", "ru" to "Русский", "nl" to "Nederlands", "pl" to "Polski", "sv" to "Svenska", "da" to "Dansk", "fi" to "Suomi", "cs" to "Čeština", "hu" to "Magyar", "ro" to "Română", "uk" to "Українська", "bg" to "Български", "id" to "Bahasa Indonesia", "vi" to "Tiếng Việt")

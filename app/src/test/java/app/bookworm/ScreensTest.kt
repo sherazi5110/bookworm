@@ -53,6 +53,8 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneComicTest : Walk() { @Test fun comics() = comics("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletComicTest : Walk() { @Test fun comics() = comics("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFarTest : Walk() { @Test fun far() = far("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFarTest : Walk() { @Test fun far() = far("tablet") }
 abstract class Walk {
     // the drawing library looks up its classes once, and has to do it from this thread
     init { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4)) }
@@ -273,6 +275,16 @@ abstract class Walk {
         rule.onRoot().performTouchInput { click(center) }; settle(); rule.onNodeWithText("Listen").performClick(); wait("it speaks") { n.now != null }; settle(); shot("$p-stage-day"); model.setNight(true); settle(); shot("$p-stage-night")
         rule.onNodeWithContentDescription("Subtitles").performScrollTo().performClick(); settle(); shot("$p-stage-subtitles"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle()
         for (t in listOf("Put the narrator’s screen away", "Pause")) rule.onNodeWithContentDescription(t).assertIsDisplayed(); n.stop(); settle()
+    }
+
+    /** The voice on the reader's own computer: where it is set up, and where it is chosen. */
+    protected fun far(p: String) {
+        fun card(i: Int) = rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(i).also { settle() }
+        settle(); model.tab = Tab.Settings; model.settingsTab = 3; settle(); card(1); shot("$p-far-empty"); rule.onNodeWithContentDescription("Computer’s address").performTextInput("127.0.0.1:9"); settle(); rule.onNodeWithText("Save and try the voice").performScrollTo().performClick(); wait("it says that nobody answers") { model.farSaid != null }; settle(); assertEquals(false, model.farSaid!!.first); assertEquals("", model.memory.settings.farBase); shot("$p-far-off")
+        model.settings { it.copy(farBase = "http://127.0.0.1:9/v1", farVoice = "ryan") }; settle(); fun said(t: String) = rule.onAllNodes(hasText(t) or hasContentDescription(t)).onFirst()
+        said("How to set it up").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); rule.onNodeWithText("The sentences being read", substring = true).performScrollTo(); shot("$p-far-steps"); model.setNight(true); settle(); shot("$p-far-night"); model.setNight(false)
+        model.settingsTab = 2; settle(); card(0); said("The voice on your computer").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); assertEquals("far", model.memory.settings.voices["en"]); assertEquals("far", model.narrator.best("en")!!.id); shot("$p-far-chosen")
+        model.dropFar(); settle(); assertEquals(null, model.memory.settings.voices["en"]); rule.onAllNodesWithText("The voice on your computer").assertCountEquals(0)
     }
 
     /** The five parts of the settings, and a book being read aloud. */

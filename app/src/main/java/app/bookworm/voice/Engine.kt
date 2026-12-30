@@ -22,6 +22,8 @@ interface Engine { suspend fun say(text: String, lang: String, voice: Voice): So
 const val DEVICE = "device"
 val DEVICE_VOICE = Voice(DEVICE, "This device’s own voice", "Nothing to download, but less natural", DEVICE, 0, LANGUAGES.keys)
 
+val FAR_VOICE = Voice(FAR, "The voice on your computer", "Set up in Integrations. The tone follows the book", FAR, 0, LANGUAGES.keys)
+
 /** The downloaded voices. One pack is in memory at a time. */
 class Engines(private val context: Context, private val voices: Voices) : Engine {
     private var tts: OfflineTts? = null; private var loaded = ""; private var device: TextToSpeech? = null
@@ -32,6 +34,12 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
 
     override suspend fun say(text: String, lang: String, voice: Voice): Sound {
         if (voice.id == DEVICE) return device(text, lang)
+        if (voice.id == FAR) {
+            val far = Far.now; val local = VOICES.firstOrNull { lang in it.langs && voices.has(it) }
+            if (far != null && (local == null || android.os.SystemClock.elapsedRealtime() >= Far.rest)) try { return kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { far.say(text, voice.style) }.also { Far.rest = 0; Far.told?.invoke(null) } }
+                catch (e: FarTrouble) { if (local == null) throw e; Far.rest = android.os.SystemClock.elapsedRealtime() + 60_000; Far.told?.invoke(e) }
+            return say(text, lang, (local ?: throw FarTrouble("The voice on your computer is not set up. Do that in Settings, Integrations.")).slow(voice.pace))
+        }
         val pack = voices.pack(voice.pack)
         if (pack.kind == Kind.Nawa) { if (nawa == null) { close(); nawa = Nawa(voices.file(pack, pack.parts[0])) }; return nawa!!.say(text, voice.n, .92f * voice.pace) }
         val t = load(pack, voice); val began = System.nanoTime()

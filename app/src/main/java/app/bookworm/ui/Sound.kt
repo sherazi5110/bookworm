@@ -79,7 +79,7 @@ private fun PackRow(model: AppModel, p: Pack, note: String = "", start: (@Compos
 
 @Composable
 private fun VoiceRow(model: AppModel, v: Voice, lang: String) {
-    val n = model.narrator; val look = LocalLook.current; val on = (model.memory.settings.voices[lang]?.takeIf { id -> id == DEVICE || VOICES.any { it.id == id && model.voices.has(it) } } ?: n.best(lang)?.id) == v.id; val trying = n.trying == v.id
+    val n = model.narrator; val look = LocalLook.current; val on = (model.memory.settings.voices[lang]?.takeIf { id -> id == DEVICE || id == FAR && model.memory.settings.farBase.isNotEmpty() || VOICES.any { it.id == id && model.voices.has(it) } } ?: n.best(lang)?.id) == v.id; val trying = n.trying == v.id
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(22.dp)).background(if (on) look.bar1.copy(alpha = if (look.isNight) .26f else .16f) else Color.Transparent).tap("${v.name}, ${v.note}") { model.pickVoice(lang, v.id) }.semantics { selected = on }.padding(start = 6.dp, end = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         RoundButton(if (trying) Icons.pause else Icons.play, if (trying) "Stop" else "Hear ${v.name}", Modifier.clip(CircleShape).background(look.chip), onGlass = false) { n.tryOut(v, lang) }
         Column(Modifier.weight(1f)) { Words(v.name, 17.sp, weight = FontWeight.SemiBold); Words(v.note, 15.sp, color = look.soft) }
@@ -93,6 +93,7 @@ fun VoicePicker(model: AppModel, lang: String) = Column(Modifier.fillMaxWidth(),
     val packs = PACKS.filter { lang in it.langs }
     for (p in packs) key(p.id) { PackRow(model, p); if (p.id in model.voices.here) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) { VOICES.filter { it.pack == p.id && lang in it.langs }.forEach { VoiceRow(model, it, lang) } } }
     model.voices.problem?.let { Words(it, 15.sp, weight = FontWeight.SemiBold) }
+    if (model.memory.settings.farBase.isNotEmpty()) VoiceRow(model, FAR_VOICE, lang)
     VoiceRow(model, DEVICE_VOICE, lang)
 }
 

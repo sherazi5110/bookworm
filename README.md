@@ -5,6 +5,7 @@ A book reader for Android phones and tablets: a glass library with solid books, 
 - Reads PDF, EPUB, comics, text and more
 - Natural voices on the device, in 28 languages, downloaded when wanted
 - A narrator's screen with subtitles, and music behind the voice
+- A voice model on the reader's own computer can read instead: any program that answers at `/v1/audio/speech` (`voice/Far.kt`). It is told the tone that suits the book and the sentence
 - Tap a word in the open book to hear it from there; page numbers, running titles and front pages are left out if you like
 - Poems are recited; English verse runs on where its sentences do, and old words are said whole
 - Comics and manga (CBZ, CBR, CB7) as pages, panel by panel or as one strip, read aloud with a voice for each speaker

@@ -104,7 +104,7 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     }
 
     // ---- which voice ----
-    fun best(l: String): Voice? { val chosen = settings().voices[l]; if (chosen == DEVICE) return DEVICE_VOICE; val fit = VOICES.filter { l in it.langs && voices.has(it) }; return fit.firstOrNull { it.id == chosen } ?: fit.firstOrNull() }
+    fun best(l: String): Voice? { val chosen = settings().voices[l]; if (chosen == DEVICE) return DEVICE_VOICE; if (chosen == FAR && settings().farBase.isNotEmpty()) return FAR_VOICE; val fit = VOICES.filter { l in it.langs && voices.has(it) }; return fit.firstOrNull { it.id == chosen } ?: fit.firstOrNull() }
 
     // ---- starting and stopping ----
     /** Starts at [position]; with [within], at the sentence around that letter of the part. */
@@ -189,7 +189,8 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
                     while (i < all.size) {
                         ahead.first { it < AHEAD }; ensureActive(); val p = all[i]; val scene = if (scenes) scene(i) else null
                         if (p.say.isEmpty()) { if (p.rest > 0) queue.send(Line(part, i, p, null, p.rest, null, all)); i++; continue }
-                        val s = try { (if (p.verse == null) speak(t, part, p, v) else Recital.settle(engine.say(p.say, lang, v.slow(p.verse.pace)), p.verse)).also { broken = 0 } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (++broken > 3) throw e; null }  // one sentence it cannot say must not end the book
+                        val how = if (v.id == FAR) v.like(Manner.of(mood, told.text.substring(p.from, p.to), lang, p.verse != null)) else v
+                        val s = try { (if (p.verse == null) speak(t, part, p, how) else Recital.settle(engine.say(p.say, lang, how.slow(p.verse.pace)), p.verse)).also { broken = 0 } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (++broken > 3 || e is FarTrouble) throw e; null }  // one sentence it cannot say must not end the book
                         if (s != null) { val end = i == all.size - 1; val whole = t is TextTale; val x = told.text.substring(p.from, p.to); val words = Cues.time(x, s, lang)
                             val hits = scene?.hits.orEmpty().mapNotNull { h -> words.getOrNull(Cues.split(x.substring(0, h.at), lang).size)?.let { it.from to h } }; if (hits.isNotEmpty() && settings().scenes) withContext(Dispatchers.Main) { hits.forEach { desk.ready(it.second.sound) } }
                             queue.send(Line(part, i, p, s, p.rest * settings().rest + if (end && whole) 1.2f else 0f, Saying(part, if (whole) t.place(part, p.from) else p.from, if (whole) t.place(part, p.to) else p.to, if (whole) -1 else part, t.boxes(part, p.from, p.to), s.seconds, words, scene?.bed, hits), all)); ahead.value += s.seconds }

@@ -4,7 +4,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import app.bookworm.voice.COMIC
 import app.bookworm.voice.Ai
 import app.bookworm.voice.AiTrouble
+import app.bookworm.voice.FAR
+import app.bookworm.voice.Far
+import app.bookworm.voice.FarTrouble
 import app.bookworm.voice.Keys
+import app.bookworm.voice.Manner
+import app.bookworm.voice.Mood
 import app.bookworm.voice.Maker
 import android.app.Application
 import android.net.Uri
@@ -471,6 +476,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             } catch (e: AiTrouble) { aiSaid = false to e.message.orEmpty() } finally { aiBusy = false }
         }
     }
+    // ---- the voice on the reader's own computer ----
+    var farBusy by mutableStateOf(false); private set
+    var farSaid by mutableStateOf<Pair<Boolean, String>?>(null); private set
+    var farVoices by mutableStateOf<List<String>>(emptyList()); private set
+    var farKey by mutableStateOf(keys.has(FAR)); private set
+    private var farJob: Job? = null; private var farTold = false; private var farSet: Job? = null
+    private fun setFar() { val s = memory.settings; farSet?.cancel(); Far.rest = 0; farTold = false; if (s.farBase.isEmpty()) { Far.now = null; return }
+        Far.told = { e -> viewModelScope.launch { if (e == null) farTold = false else if (!farTold) { farTold = true; message = "${e.message} Another voice reads on until it is back." } } }
+        farSet = viewModelScope.launch { val k = withContext(Dispatchers.IO) { keys.get(FAR) }.orEmpty(); Far.now = Far(s.farBase, k, s.farModel, s.farVoice, s.farStyle) } }
+    init { setFar() }
+    /** Has the computer say a line. Only what has worked once is kept. */
+    fun tryFar(base: String, name: String, voice: String, key: String?) {
+        if (farBusy) return; farBusy = true; farSaid = null; farJob = viewModelScope.launch {
+            try {
+                val k = key ?: withContext(Dispatchers.IO) { keys.get(FAR) }.orEmpty(); val far = Far(base, k, name, voice, memory.settings.farStyle)
+                val l = withContext(Dispatchers.IO) { far.voices() }; farVoices = l
+                val began = System.nanoTime(); val s = withContext(Dispatchers.IO) { far.say("The harbour was quiet that evening, and the last of the light rested on the water.", Manner.of(Mood.Calm)) }; val took = (System.nanoTime() - began) / 1e9f / s.seconds
+                if (key != null && !withContext(Dispatchers.IO) { keys.put(FAR, key) }) { farSaid = false to "This device could not lock the key away, so nothing was saved."; return@launch }
+                farKey = keys.has(FAR); settings { it.copy(farBase = Far.tidy(base), farModel = name, farVoice = voice) }; setFar(); farSet?.join(); if (narrator.voice?.id == FAR) narrator.changed()
+                farSaid = true to if (took > .9f) "It works, but your computer is slower than speech, so there will be waits." else "It works. Choose it as the voice for a language below."
+            } catch (e: FarTrouble) { farSaid = false to e.message.orEmpty() } finally { farBusy = false }
+        }
+    }
+    fun styleFar(on: Boolean) { settings { it.copy(farStyle = on) }; setFar() }
+    fun dropFar() { farJob?.cancel(); farSaid = null; farVoices = emptyList(); keys.drop(FAR); farKey = false; val was = narrator.voice?.id == FAR; settings { s -> s.copy(farBase = "", farModel = "", farVoice = "", voices = s.voices.filterValues { it != FAR }) }; setFar(); if (was) narrator.changed() }
+
     private fun sampleLine(): ByteArray { val b = android.graphics.Bitmap.createBitmap(900, 200, android.graphics.Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(b); c.drawColor(-1); c.drawText("The lighthouse stood alone.", 50f, 120f, android.graphics.Paint(1).apply { color = 0xFF000000.toInt(); textSize = 58f; typeface = android.graphics.Typeface.SERIF }); val o = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o); b.recycle(); return o.toByteArray() }
 
     /** Reads aloud from the page that begins at [position] and ends before [until]; if the narrator stopped somewhere on it, from the very sentence. */

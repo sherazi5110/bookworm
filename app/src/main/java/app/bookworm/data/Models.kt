@@ -52,6 +52,7 @@ data class Settings(
     val bare: Boolean = true, val skim: Boolean = true, val skipBefore: Boolean = false, val recite: Boolean = true, // left unread: page numbers and running titles; covers, publishers' pages and contents; introductions. Poems are recited
     val sort: Boolean = true, // books find their own section
     val ai: Boolean = false, val aiFrom: String = "Gemini", val aiModel: String = "", val aiBase: String = "", // an AI on the internet reads scanned pages; the key is kept elsewhere
+    val farBase: String = "", val farModel: String = "", val farVoice: String = "", val farStyle: Boolean = true, // a voice that runs on the reader's own computer
     // the look of an open book: the paper by day and at night, the colour of the letters on each (null for its own), how strong they are, how near to black the dark paper is
     val paper: Int = 0, val paperDark: Int = 0, val ink: Int? = null, val inkDark: Int? = null, val strong: Float = 0f, val deep: Float = 0f,
     val glow: Float? = null, val warm: Float = 0f, // the screen's brightness while reading, null for the device's own; how warm its light is
