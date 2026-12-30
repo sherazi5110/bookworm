@@ -48,7 +48,7 @@ object Speech {
     private const val LONG = 230
 
     /** [title] is how many letters at the start are a heading. */
-    fun cut(text: String, lang: String, title: Int = 0, recite: Boolean = false): List<Phrase> {
+    fun cut(text: String, lang: String, title: Int = 0, recite: Boolean = false, /** What stands before this belongs to the page before, and no sentence reaches over it. */ skip: Int = 0): List<Phrase> {
         val out = ArrayList<Phrase>(); var at = 0; var row = 0; val rows = text.split('\n'); val old = if (recite && lang == "en") Olde.verse(rows.let { r -> var x = 0; r.map { l -> (if (x < title) "" else l).also { x += l.length + 1 } } }) else emptyList(); val poem = if (recite && old.isEmpty()) Recital.of(rows) else emptyList()
         while (at < text.length) {
             val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
@@ -58,13 +58,21 @@ object Speech {
                 row = b.to + 1; at = to + 1 }?.let { continue }
             val verse = poem.getOrNull(row++)?.takeIf { at >= title }
             if (verse != null) { val raw = text.substring(at, end); val say = say(raw, lang); if (say.isNotEmpty()) { val a = at + raw.length - raw.trimStart().length; val b = at + raw.trimEnd().length; out += Phrase(a, b, Recital.say(say, verse, lang), Recital.rest(verse, say.last() in "?!؟"), verse) } }
-            else if (at < end) { val head = at < title; val bits = sentences(text, at, end, lang)
+            else if (at < end) { val head = at < title; val bits = if (skip in at + 1 until end) sentences(text, at, skip, lang) + sentences(text, skip, end, lang) else sentences(text, at, end, lang)
                 bits.forEachIndexed { i, (a, b) -> pieces(text, a, b).let { p -> p.forEachIndexed { k, (x, y) -> val last = k == p.size - 1; val say = say(text.substring(x, y), lang, head)
                     out += Phrase(x, y, say, if (say.isEmpty()) (if (i == bits.size - 1) .7f else 0f) else if (!last) .16f else if (head) 1.1f else if (i == bits.size - 1) .8f else if (text.substring(x, y).trimEnd().trimEnd(*CLOSERS.toCharArray()).lastOrNull() in setOf('?', '!', '؟')) .5f else .42f) } } }
                 if (bits.isEmpty()) out.lastOrNull()?.let { out[out.size - 1] = it.copy(rest = maxOf(it.rest, 1.1f)) } }
             at = end + 1
         }
         return out
+    }
+
+    /** With the first sentence of [l] from [i] on cut at an early comma or dash, if it is long: so the first words are heard sooner. */
+    fun brief(l: List<Phrase>, i: Int, text: String, lang: String): List<Phrase> {
+        val p = l.getOrNull(i)?.takeIf { it.verse == null && it.say.isNotEmpty() && it.to - it.from > 70 && it.to <= text.length } ?: return l
+        val at = (p.from + 18 until minOf(p.from + 100, p.to - 18)).firstOrNull { text[it] in ",;:،؛—–" && text[it + 1].isWhitespace() } ?: return l; var on = at + 1; while (on < p.to && text[on].isWhitespace()) on++
+        val a = say(text.substring(p.from, at + 1), lang); val b = say(text.substring(on, p.to), lang); if (a.isEmpty() || b.isEmpty()) return l
+        return l.subList(0, i) + Phrase(p.from, at + 1, a, .14f) + p.copy(from = on, say = b) + l.subList(i + 1, l.size)
     }
 
     /** Whole sentences between [from] and [to]; very short ones stay with the next, since a voice says "No." better with company. */

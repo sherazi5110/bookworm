@@ -112,8 +112,8 @@ class Print(private val context: Context, private val book: Book) : Closeable {
         val ai = Ai.now; if (ai == null || !wants(page, by)) return seen
         return try {
             open(); val b = picture(page, 2000) ?: return seen; val out = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 85, out); b.recycle(); val lang = by.langs.first(); val text = ai.read(out.toByteArray(), lang); done += page
-            val l = Ai.lay(text, seen.raw, lang in RIGHT); if (l == null) seen else { store.mkdirs(); write(better(page, by), l); Ai.told?.invoke(null); PageWords(l) }
-        } catch (e: AiTrouble) { if (e.later) Ai.rest = android.os.SystemClock.elapsedRealtime() + 5 * 60_000 else done += page; Ai.told?.invoke(e); seen } catch (_: java.io.IOException) { seen }
+            val l = Ai.lay(text, seen.raw, lang in RIGHT); if (l == null) seen else { store.mkdirs(); write(better(page, by), l); app.bookworm.data.Learn.let { k -> if (k.ai) k.note("ai", "page", null, "lang" to lang, "from" to ai.maker.name, "seen" to seen.raw.size, "words" to org.json.JSONArray(k.words(seen.raw.map { it.text }, l.map { it.text }).map { org.json.JSONArray(it) })) }; Ai.told?.invoke(null); PageWords(l) }
+        } catch (e: AiTrouble) { if (e.later) Ai.hold(e) else done += page; Ai.told?.invoke(e); seen } catch (_: java.io.IOException) { seen }
     }
 
     private val spoken = object : LinkedHashMap<Triple<Int, String, Boolean>, PageWords>(8, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Triple<Int, String, Boolean>, PageWords>) = size > 8 }

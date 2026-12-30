@@ -25,6 +25,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+/** What follows a name in Japanese, with its hyphen. */
+private val HONOURS = setOf("chan", "san", "kun", "sama", "sensei", "senpai", "sempai", "dono")
+
 /** A balloon or a caption. [who] is the number of the one who speaks, [NARRATOR] or [UNSEEN]; its box is in parts of the page. */
 class Bubble(val text: String, val box: RectF, val who: Int, /** Where each line of it stands, from the first to the last. */ val lines: List<RectF> = emptyList())
 
@@ -38,15 +41,15 @@ const val SIGN = -3
 const val NOISE = -4
 
 /** Someone who speaks in a comic. */
-class Role(val id: Int, var name: String = "", var woman: Float = 0f, var n: Int = 0, var sure: Float = 0f, val faces: ArrayList<FloatArray> = ArrayList(), var voice: String? = null, /** Speaks in dark balloons: a monster, a machine, a voice from beyond. */ val dark: Boolean = false, /** The page they were last met on. */ var page: Int = -9, /** The voice they were given when they first spoke: a woman's or a man's, and which one. */ var slot: Int = -1, var high: Boolean = false) { val isWoman get() = woman > 0f }
+class Role(val id: Int, var name: String = "", var woman: Float = 0f, var n: Int = 0, var sure: Float = 0f, val faces: ArrayList<FloatArray> = ArrayList(), var voice: String? = null, /** Speaks in dark balloons: a monster, a machine, a voice from beyond. */ val dark: Boolean = false, /** The page they were last met on. */ var page: Int = -9, /** The voice they were given when they first spoke: a woman's or a man's, and which one. */ var slot: Int = -1, var high: Boolean = false, /** How they look, in a few words, and how old they are, as the AI said it. */ var look: String = "", var age: String = "") { val isWoman get() = woman > 0f }
 
 /** Everyone who speaks in one comic, and with which voice. Kept with the book's pages. */
 class Cast(private val dir: File) {
     val roles = ArrayList<Role>(); private var unseen: String? = null; /** Two who turned out to be one: the later number and the one that stays. */ private val was = HashMap<Int, Int>()
     init { try { val o = JSONObject(File(dir, "cast.json").readText()); unseen = o.optString("unseen").ifEmpty { null }; o.optJSONObject("was")?.let { w -> w.keys().forEach { was[it.toInt()] = w.getInt(it) } }; val a = o.getJSONArray("roles")
-        for (i in 0 until a.length()) a.getJSONObject(i).let { r -> roles += Role(r.getInt("id"), r.optString("name"), r.getDouble("woman").toFloat(), r.getInt("n"), r.optDouble("sure", 1.0).toFloat(), r.getJSONArray("faces").let { f -> (0 until f.length()).mapTo(ArrayList()) { k -> unpack(f.getString(k)) } }, r.optString("voice").ifEmpty { null }, r.optBoolean("dark"), r.optInt("page", -9), r.optInt("slot", -1), r.optBoolean("high")) } } catch (_: Exception) { roles.clear(); was.clear() } }
+        for (i in 0 until a.length()) a.getJSONObject(i).let { r -> roles += Role(r.getInt("id"), r.optString("name"), r.getDouble("woman").toFloat(), r.getInt("n"), r.optDouble("sure", 1.0).toFloat(), r.getJSONArray("faces").let { f -> (0 until f.length()).mapTo(ArrayList()) { k -> unpack(f.getString(k)) } }, r.optString("voice").ifEmpty { null }, r.optBoolean("dark"), r.optInt("page", -9), r.optInt("slot", -1), r.optBoolean("high"), r.optString("look"), r.optString("age")) } } catch (_: Exception) { roles.clear(); was.clear() } }
 
-    @Synchronized fun save() = try { dir.mkdirs(); File(dir, "cast.json").writeText(JSONObject().put("unseen", unseen.orEmpty()).put("was", JSONObject(was.mapKeys { it.key.toString() })).put("roles", JSONArray(roles.map { r -> JSONObject().put("id", r.id).put("name", r.name).put("woman", r.woman.toDouble()).put("n", r.n).put("sure", r.sure.toDouble()).put("voice", r.voice.orEmpty()).put("dark", r.dark).put("page", r.page).put("slot", r.slot).put("high", r.high).put("faces", JSONArray(r.faces.map(::pack))) })).toString()) } catch (_: java.io.IOException) {}
+    @Synchronized fun save() = try { dir.mkdirs(); File(dir, "cast.json").writeText(JSONObject().put("unseen", unseen.orEmpty()).put("was", JSONObject(was.mapKeys { it.key.toString() })).put("roles", JSONArray(roles.map { r -> JSONObject().put("id", r.id).put("name", r.name).put("woman", r.woman.toDouble()).put("n", r.n).put("sure", r.sure.toDouble()).put("voice", r.voice.orEmpty()).put("dark", r.dark).put("page", r.page).put("slot", r.slot).put("high", r.high).put("look", r.look).put("age", r.age).put("faces", JSONArray(r.faces.map(::pack))) })).toString()) } catch (_: java.io.IOException) {}
     fun face(id: Int) = File(dir, "face-$id.jpg")
 
     /** The number that [who] goes by now. */
@@ -73,7 +76,13 @@ class Cast(private val dir: File) {
         go.faces.forEach { if (stay.faces.size < 12) stay.faces += it }; roles.remove(go); was[go.id] = stay.id; return stay
     }
     /** Someone the AI has given a name. */
-    @Synchronized fun named(name: String, woman: Boolean?): Role = roles.firstOrNull { it.name.equals(name, true) } ?: Role(next(), name, if (woman == true) .05f else -.05f, 1, 1f).also { roles += it }
+    @Synchronized fun named(name: String, woman: Boolean?, /** Who the device took it for: if they had no name yet, this is it, and they keep their voice. */ seen: Int = UNSEEN, page: Int = -9): Role {
+        val r = roles.firstOrNull { it.name.equals(name, true) } ?: roles.firstOrNull { seen >= 0 && it.id == now(seen) && it.name.isEmpty() && !it.dark }?.also { it.name = name } ?: Role(next(), name, if (woman == true) .05f else -.05f, 0, 1f).also { roles += it }
+        // the AI has read what they say and what others call them; the device has only seen a face
+        if (woman != null && r.woman > 0 != woman) { r.woman = if (woman) .05f else -.05f; r.sure = max(r.sure, 3f) }; r.n++; if (page >= 0) r.page = page; return r
+    }
+    /** What the AI knows of someone: a real [name] for whoever was only described before, how old they are and how they look. */
+    @Synchronized fun learn(name: String, before: String, look: String, age: String) { val r = roles.firstOrNull { it.name.equals(name, true) } ?: roles.firstOrNull { before.isNotEmpty() && it.name.equals(before, true) }?.also { it.name = name } ?: return; if (look.isNotEmpty()) r.look = look.take(80); if (age in listOf("child", "young", "adult", "old")) r.age = age }
 
     @Synchronized fun chosen(who: Int): String? = if (who == UNSEEN) unseen else roles.firstOrNull { it.id == now(who) }?.voice
     @Synchronized fun choose(who: Int, voice: String?) { if (who == UNSEEN) unseen = voice else roles.firstOrNull { it.id == now(who) }?.voice = voice; save() }
@@ -86,10 +95,10 @@ class Cast(private val dir: File) {
         if (role != null && (role.slot < 0 || role.high != role.isWoman && role.sure > .6f && abs(role.woman) > .02f)) { role.high = role.isWoman; role.slot = -1; val used = roles.filter { it.slot >= 0 && it.high == role.high && it.dark == role.dark }.map { it.slot }; role.slot = generateSequence(0) { it + 1 }.first { it !in used }; save() }
         val woman = role?.high == true; val own = pool.filter { it.woman == woman }; val at = role?.slot ?: 0
         if (role?.dark == true) (own.lastOrNull() ?: pool.firstOrNull() ?: narrator).let { return it to if (it.woman) .68f else .8f }
-        val free = if (role == null) own.asReversed() else own
-        if (free.isNotEmpty()) return free[at % free.size] to TINTS[at / free.size % TINTS.size]
+        val free = if (role == null) own.asReversed() else own; val years = when (role?.age) { "child" -> 1.17f; "old" -> .94f; else -> 1f }
+        if (free.isNotEmpty()) return free[at % free.size] to TINTS[at / free.size % TINTS.size] * years
         // only the narrator, or only voices of the other kind: the same voice, but higher or deeper
-        val v = pool.firstOrNull() ?: narrator; val k = if (woman == v.woman) TINTS[(at + 1) % TINTS.size] else if (woman) 1.22f else .82f; return v to k * (1 + .05f * (at % 3))
+        val v = pool.firstOrNull() ?: narrator; val k = if (woman == v.woman) TINTS[(at + 1) % TINTS.size] else if (woman) 1.22f else .82f; return v to k * (1 + .05f * (at % 3)) * years
     }
 
     companion object {
@@ -158,18 +167,22 @@ class ComicEye(private val own: ((String) -> ByteArray)? = null, private val fil
     fun look(page: Bitmap, r: RectF): FloatArray { val x = r.left.toInt().coerceIn(0, page.width - 9); val y = r.top.toInt().coerceIn(0, page.height - 9); val c = Bitmap.createBitmap(page, x, y, r.width().toInt().coerceIn(8, page.width - x), r.height().toInt().coerceIn(8, page.height - y)); val s = Panels.shrink(c, 224, 224); val m = net("faces.onnx")
         val v = tensor(s, MEAN2, STD2).use { t -> m.run(mapOf(m.inputNames.first() to t)).use { q -> val f = (q.get(0) as OnnxTensor).floatBuffer; FloatArray(f.remaining()).also { f.get(it) } } }; if (s !== c) s.recycle(); if (c !== page) c.recycle(); var n = 0f; for (q in v) n += q * q; val k = 1 / sqrt(n.coerceAtLeast(1e-9f)); return FloatArray(v.size) { v[it] * k } }
 
+    @androidx.annotation.VisibleForTesting var trace: ((String) -> Unit)? = null
     /** Large letters painted into the picture, away from the [known] words. */
-    fun painted(page: Bitmap, known: List<RectF>): List<RectF> {
+    fun painted(page: Bitmap, known: List<RectF>, /** In black and white only parts of the letters stand out, so what lies close together is taken as one. */ grey: Boolean = false): List<RectF> {
         val net = brush ?: return emptyList(); val w = 640; val k = page.width / w.toFloat(); val h = ((page.height / k / 32).roundToInt() * 32).coerceIn(32, 1920); val ky = page.height / h.toFloat(); val s = Panels.shrink(page, w, h); val p = FloatArray(w * h)
         tensor(s, MEAN, STD).use { x -> net.run(mapOf(net.inputNames.first() to x)).use { (it.get(0) as OnnxTensor).floatBuffer.get(p) } }; if (s !== page) s.recycle()
         val out = ArrayList<RectF>(); val done = BooleanArray(w * h); val stack = IntArray(w * h)
         for (i in p.indices) if (!done[i] && p[i] > .2f) { var n = 0; stack[n++] = i; done[i] = true; var x0 = w; var x1 = 0; var y0 = h; var y1 = 0; var sum = 0f; var all = 0
             while (n > 0) { val q = stack[--n]; val x = q % w; val y = q / w; sum += p[q]; all++; x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); fun go(z: Int) { if (!done[z] && p[z] > .2f) { done[z] = true; stack[n++] = z } }; if (x > 0) go(q - 1); if (x < w - 1) go(q + 1); if (y > 0) go(q - w); if (y < h - 1) go(q + w) }
-            val r = RectF(x0 * k, y0 * ky, (x1 + 1) * k, (y1 + 1) * ky); if (min(x1 - x0, y1 - y0) >= 10 && sum / all > .6f && known.none { cover(it, r) > .12f * area(r) }) out += r }
-        return out.sortedByDescending { area(it) }.take(4)
+            val r = RectF(x0 * k, y0 * ky, (x1 + 1) * k, (y1 + 1) * ky); if (min(x1 - x0, y1 - y0) >= (if (grey) 6 else 10) && sum / all > (if (grey) .4f else .6f) && known.none { cover(it, r) > .12f * area(r) }) out += r }
+        if (grey) { var again = true; while (again) { again = false; find@ for (i in out.indices) for (j in 0 until i) { val a = out[i]; val c = out[j]; val near = .9f * max(min(a.width(), a.height()), min(c.width(), c.height())); if (max(a.left, c.left) - min(a.right, c.right) < near && max(a.top, c.top) - min(a.bottom, c.bottom) < near) { val r = RectF(a).apply { union(c) }; if (known.any { cover(it, r) > .3f * area(it) }) continue; out.removeAt(i); out[j] = r; again = true; break@find } } }; out.removeAll { min(it.width(), it.height()) < page.width * .022f } }
+        return out.sortedByDescending { area(it) }.take(if (grey) 6 else 4)
     }
     /** The sound of a painted noise: slanted letters are easier to read once they stand straight. Null for a sign. */
-    fun noise(page: Bitmap, r: RectF, common: Set<String>): String? {
+    fun noise(page: Bitmap, r: RectF, common: Set<String>, grey: Boolean = false): String? {
+        // around the part that stood out there may be more of the word
+        if (grey) { for (wide in listOf(.25f, .9f)) { val m = wide * max(r.width(), r.height()); val b = RectF(max(2f, r.left - m), max(2f, r.top - m), min(page.width - 2f, r.right + m), min(page.height - 2f, r.bottom + m)); val said = read(page, b, emptySet()).first; trace?.invoke("$wide $said"); (Noise.sound(said) ?: Noise.like(said))?.let { return it } }; return null }
         val m = .3f * min(r.width(), r.height()); val b = RectF(max(0f, r.left - m), max(0f, r.top - m), min(page.width.toFloat(), r.right + m), min(page.height.toFloat(), r.bottom + m)); val c = Bitmap.createBitmap(page, b.left.toInt(), b.top.toInt(), b.width().toInt().coerceAtLeast(8), b.height().toInt().coerceAtLeast(8)); var like: String? = null
         try { for (turn in listOf(0f, 15f, -15f, 30f, -30f)) {
             val t = if (turn == 0f) c else Bitmap.createBitmap(c.width, c.height, Bitmap.Config.ARGB_8888).also { o -> o.eraseColor(c.getPixel(0, 0) or (255 shl 24)); android.graphics.Canvas(o).apply { rotate(turn, c.width / 2f, c.height / 2f); drawBitmap(c, 0f, 0f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) } }
@@ -347,6 +360,12 @@ object Script2 {
     /** An exclamation mark written with a slant is taken for a letter. */
     private fun shout(t: String) = t.replace(Regex("(?i)(?<!\\b(?:$BEFORE))(?<![.!?…]),? (?:[IYAL]|[/'’])[.!—\\- ]*$"), "!").replace(Regex("(?i)([.!?])[\"”]? I (?=(?:he|she|it|this|they|we|you|the|there|that|i|let|what|now|come|get)\\b)"), "! ")
     private val KEEP = setOf("TV", "USA", "US", "FBI", "CIA", "TNT", "UFO", "NYPD", "OK", "DNA", "ID").minus("US")
+    /** Puts words together again that were divided at the end of a line: PESSI- MISTIC, but well-known. */
+    fun join(t: String, common: Set<String>): String {
+        // letters and figures that look alike: 6R06 is GROG, I0 is 10
+        val n = Regex("\\b[IOl](?=\\d)|(?<=\\d)[IOl]\\b").replace(t) { if (it.value == "O") "0" else "1" }; val s = Regex("(?<![\\p{L}\\d])[A-Z60]{3,}(?![\\p{L}\\d])").replace(n) { m -> if (m.value.count(Char::isLetter) > 0) m.value.replace('6', 'G').replace('0', 'O') else m.value }
+        return Regex("(\\p{L}{2,})[-‐] (\\p{L}{2,})").replace(s) { m -> val (a, b) = m.destructured; val w = (a + b).lowercase(); if (b.lowercase() in HONOURS) "$a-$b" else if (w in common || a.lowercase() !in common || b.lowercase() !in common) a + b else "$a-$b" }
+    }
     fun tidy(raw: String): String {
         var t = raw.replace(Regex("\\s+"), " ").replace(Regex(" ([,.!?;:…])"), "$1").replace(Regex("\\s*--+\\s*"), " — ").replace(Regex("\\.{4,}"), "...").trim().trimStart(',', '.', ';', ':', '-', ' ').trim()
         if (t.any { it in 'A'..'Z' }) t = shout(t).replace(Regex("[.,]!$"), "!")
@@ -386,27 +405,56 @@ class ComicTale(private val context: Context, book: Book, private val file: (Str
     private fun bubbles(page: Int) = bubbles(page, lang)
     /** What is read aloud of a page. */
     private fun said(page: Int) = bubbles(page).filter { it.who >= UNSEEN }
-    /** Slow the first time a page is asked for. Without a [lang] the eye reads what it can. */
-    @Synchronized private fun bubbles(page: Int, lang: String?): List<Bubble> {
-        kept[page]?.let { return it }; if (page !in 0 until parts) return emptyList(); val eyes = lang == null || lang in ComicEye.READS; val ai = Ai.now?.takeIf { lang != null && android.os.SystemClock.elapsedRealtime() >= Ai.rest }
-        val old = load(dir, page); if (old != null && (old.second == AI || old.second == (if (eyes) EYE else lang) && ai == null)) return ordered(old.first, page).also { kept[page] = it }
-        if (!known()) throw NoEye(lang ?: "en"); val e = eye ?: ComicEye({ n -> context.assets.open("voice/$n").use { it.readBytes() } }) { file(it)!! }.also { eye = it }; looks?.invoke(page); val b = print.picture(page, 2400) ?: return emptyList()
+    /** Which side it is read from: what the reader chose, or what the pages turned out to be. */
+    @Volatile var right = book.rtl
+    /** Told when the pages turn out to be read from the other side. */
+    var turned: ((Boolean) -> Unit)? = null
+    /** For how many milliseconds the AI may be waited for, before a page is read as the device saw it. */
+    var patience: () -> Long = { 3500 }
+    /** One look at a page at a time. */
+    private val sight = Any(); @Volatile private var shut = false
+    private fun worker(name: String) = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, name).apply { isDaemon = true } }
+    private val scout = lazy { worker("comic-ahead") }; private val clerk = lazy { worker("comic-ai") }; private val asks = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.Future<List<Bubble>?>>()
+    private fun helper() = Ai.now?.takeIf { android.os.SystemClock.elapsedRealtime() >= Ai.rest }
+
+    /** A page as it is going to be read; once it was asked for it stays as it is until the book is opened anew. */
+    private fun bubbles(page: Int, lang: String?): List<Bubble> {
+        synchronized(kept) { kept[page]?.let { return it } }; if (page !in 0 until parts || shut) return emptyList(); val own = look(page, lang, true); if (lang == null) return own
+        val l = if (by(page) == AI || helper() == null || own.none { it.who >= UNSEEN }) own else try { ask(page, lang)?.get(patience(), java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { null } catch (_: java.util.concurrent.ExecutionException) { null } catch (_: java.util.concurrent.CancellationException) { null } ?: own
+        return synchronized(kept) { kept.getOrPut(page) { l } }.also { ahead(page, lang) }
+    }
+    /** While this page is being read, the next two are looked at. */
+    private fun ahead(page: Int, lang: String) { if (!known() || shut) return; try { scout.value.schedule({ for (p in page + 1..min(page + 2, parts - 1)) { if (shut) break; try { val l = look(p, lang, false); if (helper() != null && by(p) != AI && l.any { it.who >= UNSEEN }) ask(p, lang) } catch (e: Exception) { if (!shut) app.bookworm.data.Journal.trouble("Looking ahead at page $p", e); break } } }, 2, java.util.concurrent.TimeUnit.SECONDS) } catch (_: java.util.concurrent.RejectedExecutionException) {} }
+    private fun ask(page: Int, lang: String): java.util.concurrent.Future<List<Bubble>?>? = try { asks.getOrPut(page) { clerk.value.submit(java.util.concurrent.Callable { try { helper()?.let { better(it, page, lang) } } finally { asks.remove(page) } }) } } catch (_: java.util.concurrent.RejectedExecutionException) { null }
+
+    /** What the device itself makes of a page. Slow the first time. Without a [lang] the eye reads what it can. */
+    private fun look(page: Int, lang: String?, tell: Boolean): List<Bubble> = synchronized(sight) {
+        if (shut) return emptyList(); val eyes = lang == null || lang in ComicEye.READS; val old = load(dir, page); if (old != null && (old.second == AI || old.second == if (eyes) EYE else lang)) return ordered(old.first, page)
+        val began = android.os.SystemClock.elapsedRealtime()
+        if (!known()) throw NoEye(lang ?: "en"); val e = eye ?: ComicEye({ n -> context.assets.open("voice/$n").use { it.readBytes() } }) { file(it)!! }.also { eye = it }; if (tell) looks?.invoke(page); val b = print.picture(page, 2400) ?: return emptyList()
         try {
             val w = b.width.toFloat(); val h = b.height.toFloat()
             fun part(r: RectF) = RectF(r.left / w, r.top / h, r.right / w, r.bottom / h)
             fun full(r: RectF) = RectF(r.left * w, r.top * h, r.right * w, r.bottom * h)
-            val panels = Panels.order(Panels.find(b, true), book.rtl) { it }.map(::full); val spots = e.find(b); val round = spots.filter { it.kind == 0 }
-            class Bit(val text: String, val box: RectF, val words: RectF, val caption: Boolean, val sign: Boolean, val panel: Int) { var tail: ComicEye.Tail? = null; var set = 0; var dark = false }
-            fun within(box: RectF) = panels.indices.maxByOrNull { ComicEye.cover(panels[it], box) * 1e3f - hypot(panels[it].centerX() - box.centerX(), panels[it].centerY() - box.centerY()) } ?: 0
-            val words = if (eyes) null else print.words(page, lang)
+            val found = Panels.find(b, true); val spots = e.find(b); val round = spots.filter { it.kind == 0 }
+            class Bit(val text: String, val box: RectF, val words: RectF, var caption: Boolean, val sign: Boolean, var panel: Int, val boxed: Boolean = false) { var tail: ComicEye.Tail? = null; var set = 0; var dark = false }
+            var panels = Panels.order(found, right) { it }.map(::full); fun within(box: RectF) = panels.indices.maxByOrNull { ComicEye.cover(panels[it], box) * 1e3f - hypot(panels[it].centerX() - box.centerX(), panels[it].centerY() - box.centerY()) } ?: 0
+            val words = if (eyes) null else print.words(page, lang); val pointers = ArrayList<String>()
             val bits = spots.filter { it.kind > 0 }.mapNotNull { s -> val home = round.filter { ComicEye.cover(it.box, s.box) > .7f * ComicEye.area(s.box) }.minByOrNull { ComicEye.area(it.box) }?.takeIf { r -> spots.count { it.kind > 0 && ComicEye.cover(it.box, r.box) > .7f * ComicEye.area(it.box) } == 1 }; val box = home?.box ?: s.box
-                val t = if (words == null) e.read(b, s.box, common(context)).first else Script2.tidy(words.raw.filter { q -> part(s.box).contains(q.box.centerX(), q.box.centerY()) }.joinToString(" ") { it.text })
-                if (t.count { it.isLetterOrDigit() } < 2 && t.none { it.isLetter() && it.code > 0x2E80 }) null else Bit(t, box, s.box, s.kind == 2 || home != null && ComicEye.boxed(b, home.box), s.kind == 2 && home == null && painted(t, s.sure, lang, eyes), within(box)) }
+                val t = if (words == null) Script2.join(e.read(b, s.box, common(context)).first, common(context)) else Script2.tidy(words.raw.filter { q -> part(s.box).contains(q.box.centerX(), q.box.centerY()) }.joinToString(" ") { it.text })
+                if (t.count { it.isLetter() }.let { n -> n == 1 || n == 0 && t.count(Char::isDigit) < 2 } && t.none { it.isLetter() && it.code > 0x2E80 } || POINTER.containsMatchIn(t).also { if (it) pointers += t }) null else Bit(t, box, s.box, s.kind == 2 || home != null && ComicEye.boxed(b, home.box), s.kind == 2 && home == null && painted(t, s.sure, lang, eyes), within(box), home != null && ComicEye.boxed(b, home.box)) }
+            val colours = ComicEye.coloured(b)
+            // a manga in translation is still read from the right
+            if (lang != null) side(page, colours, bits.map { it.text } + pointers, panels.indices.flatMap { i -> Panels.beside(bits.filter { it.panel == i }, { it.words }) { it.text } }.sum())?.let { r -> right = r; turned?.invoke(r); panels = Panels.order(found, right) { it }.map(::full); bits.forEach { it.panel = within(it.box) } }
             // who is near enough to have said it
-            val heads = if (bits.all { it.caption }) emptyList() else e.heads(b); val who = HashMap<Bit, Int>(); val free = bits.filter { !it.sign }; val colours = ComicEye.coloured(b)
-            e.shapes(b, free.map { it.words }, panels).let { s -> free.forEachIndexed { i, x -> x.tail = s.tails[i]; x.set = s.same[i]; x.dark = colours && !x.caption && ComicEye.dark(s.base[i]) } }
-            val talks = panels.indices.map { i -> Panels.talk(bits.filter { it.panel == i && !it.caption }, book.rtl, 1f, { it.box.let { r -> RectF(r.left / w, r.top / w, r.right / w, r.bottom / w) } }) { it.text } }
-            panels.forEachIndexed { i, p -> val near = heads.filter { ComicEye.cover(it, p) > .5f * ComicEye.area(it) && !ComicEye.blank(b, it) }; val met = HashMap<Int, Int>()
+            val heads = if (bits.all { it.caption }) emptyList() else e.heads(b); val who = HashMap<Bit, Int>(); val free = bits.filter { !it.sign }
+            e.shapes(b, free.map { it.words }, panels).let { s -> free.forEachIndexed { i, x -> x.tail = s.tails[i]; x.set = s.same[i]; val dark = ComicEye.dark(s.base[i]); x.dark = colours && dark
+                // black and white: the story is told in dark or square boxes; loose words on white, with somebody near, are said by them
+                if (!colours) x.caption = dark || x.boxed || x.caption && heads.none { h -> ComicEye.cover(h, panels[x.panel]) > .5f * ComicEye.area(h) } } }
+            // dark boxes beside light ones are another voice, not the one that tells the story
+            if (bits.none { it.caption && !it.dark && !it.sign }) bits.forEach { if (it.caption) it.dark = false }; bits.forEach { x -> if (x.caption && x.dark) who[x] = cast.shade(page).id }
+            val talks = panels.indices.map { i -> Panels.talk(bits.filter { it.panel == i && !it.caption }, right, 1f, { it.box.let { r -> RectF(r.left / w, r.top / w, r.right / w, r.bottom / w) } }) { it.text } }
+            panels.forEachIndexed { i, p -> val near = heads.filter { ComicEye.cover(it, p) > .5f * ComicEye.area(it) && !(colours && ComicEye.blank(b, it)) }; val met = HashMap<Int, Int>()
                 talks[i].filter { it.dark }.forEach { x -> who[x] = cast.shade(page).also { r -> if (!cast.face(r.id).isFile) picture(e, b, x.box, r.id) }.id }; val here = talks[i].filter { !it.dark }
                 ComicEye.speakers(here.map { it.box }, near, p, here.map { it.tail }, here.map { it.set }).let { says ->
                     // everyone who can be seen well is looked at: it helps to know them again
@@ -416,21 +464,33 @@ class ComicTale(private val context: Context, book: Book, private val file: (Str
             val spoken = talks.flatten().filter { !it.dark }; fun was(i: Int) = who[spoken[i]]?.takeIf { it >= 0 }
             for (i in spoken.indices) if (was(i) == null) { if (i > 0 && spoken[i - 1].set == spoken[i].set) { who[spoken[i]] = who[spoken[i - 1]] ?: UNSEEN; continue }
                 val before = (i - 1 downTo max(0, i - 5)).mapNotNull(::was).distinct(); who[spoken[i]] = before.getOrNull(1) ?: before.firstOrNull() ?: (i + 1 until spoken.size).firstNotNullOfOrNull(::was) ?: UNSEEN }
-            var l = bits.map { x -> Bubble(x.text, part(x.box), if (x.sign) SIGN else if (x.caption) NARRATOR else who[x] ?: UNSEEN, if (x.sign) emptyList() else e.lines(b, x.words, upright(x.text, x.words)).map(::part)) }; var by = if (eyes) EYE else lang!!
-            l = ordered(l, page, panels.map(::part), h / w); if (ai != null && l.isNotEmpty()) asked(ai, b, l, lang!!)?.let { l = it; by = AI }
+            var l = bits.map { x -> Bubble(x.text, part(x.box), if (x.sign) SIGN else if (x.caption && !x.dark) NARRATOR else who[x] ?: UNSEEN, if (x.sign) emptyList() else e.lines(b, x.words, upright(x.text, x.words)).map(::part)) }; val by = if (eyes) EYE else lang!!
+            l = ordered(l, page, panels.map(::part), h / w)
             // what can be heard in the pictures
-            val noises = bits.filter { it.sign }.mapNotNull { x -> Noise.sound(x.text)?.let { it to x.words } } + e.painted(b, spots.map { it.box }).mapNotNull { r -> e.noise(b, r, common(context))?.let { it to r } }
+            val noises = bits.filter { it.sign }.mapNotNull { x -> Noise.sound(x.text)?.let { it to x.words } } + e.painted(b, spots.map { it.box }, !colours).mapNotNull { r -> e.noise(b, r, common(context), !colours)?.let { it to r } }
             l = l + noises.map { (s, r) -> Bubble(s, part(r), NOISE) }; val beds = e.places?.let { q -> val from = heard(page - 1); q.start(from?.first, from?.second); panels.map { q.see(e.look(b, it)).orEmpty() } }.orEmpty()
-            cast.save(); save(page, l, by, panels.map(::part), h / w, beds, e.places?.state); if (lang != null) kept[page] = l; return l
+            cast.save(); save(page, l, by, panels.map(::part), h / w, beds, e.places?.state); app.bookworm.data.Learn.speed("comic.look", android.os.SystemClock.elapsedRealtime() - began, "balloons" to l.count { it.who >= UNSEEN }, "tell" to tell); return l
         } finally { b.recycle() }
     }
+    /** What speaks for one side or the other, gathered from page to page: above 0 for the right. */
+    private var lean = 0f; private var grey = 0; private var bright = 0
+    /** The side the book is read from, if that is plain by now and is not the one it was taken for. */
+    private fun side(page: Int, colours: Boolean, texts: List<String>, run: Int): Boolean? {
+        if (!right && page > 0) { if (colours) bright++ else grey++ }; val all = texts.joinToString(" ").lowercase(); if (Regex("read (?:this way|from right|right to left)|right[- ]to[- ]left|wrong way|back of (?:the|this) book|start from the other").containsMatchIn(all)) lean += 3f
+        lean += (.7f * run).coerceIn(-1.4f, 1.4f); if (right || bright > grey) return null
+        val name = "${book.title} ${book.filePath?.substringAfterLast('/').orEmpty()}".lowercase(); val told = if (Panels.MANGA.containsMatchIn(name)) 2.2f else if (Regex("\\b(?:chapter|ch|chap)[ ._-]*\\d").containsMatchIn(name)) 1.3f else 0f
+        // a look at how the rest is printed, so that the first pages are not read from the wrong side
+        if (told > 0 && grey == 0) for (p in (1..5).map { it * parts / 6 }.distinct().filter { it != page && it in 1 until parts }) print.picture(p, 500)?.let { if (ComicEye.coloured(it)) bright++ else grey++; it.recycle() }; if (bright > grey) return null
+        return if (lean + told + min(1.2f, .4f * grey + if (colours) 0f else .4f) >= 2.4f) true else null
+    }
+
     /** How the places stood at the end of [page]. */
     private fun heard(page: Int): Pair<FloatArray, String?>? = try { val o = JSONObject(at(dir, page).readText()); val a = o.getJSONArray("places"); val b = o.getJSONArray("beds"); FloatArray(a.length()) { a.getDouble(it).toFloat() } to (if (b.length() == 0) null else b.getString(b.length() - 1).ifEmpty { null }) } catch (_: Exception) { null }
 
     /** What is to be heard with a sentence of [part]: behind it, before it and after it. [text] is empty for a page without words. */
     class Stage(val bed: String?, val before: List<String>, val after: List<String>)
     fun stage(part: Int, from: Int, to: Int): Stage {
-        val all = bubbles(part); val said = all.filter { it.who >= UNSEEN }; val noises = all.filter { it.who == NOISE }; val p = (panels(dir, part) ?: listOf(RectF(0f, 0f, 1f, 1f))).let { Panels.order(it, book.rtl) { r -> r } }; val beds = try { JSONObject(at(dir, part).readText()).optJSONArray("beds")?.let { a -> (0 until a.length()).map { a.getString(it) } } } catch (_: Exception) { null }.orEmpty()
+        val all = bubbles(part); val said = all.filter { it.who >= UNSEEN }; val noises = all.filter { it.who == NOISE }; val p = (panels(dir, part) ?: listOf(RectF(0f, 0f, 1f, 1f))).let { Panels.order(it, right) { r -> r } }; val beds = try { JSONObject(at(dir, part).readText()).optJSONArray("beds")?.let { a -> (0 until a.length()).map { a.getString(it) } } } catch (_: Exception) { null }.orEmpty()
         fun home(b: Bubble) = home(p, b.box)
         fun sounds(l: List<Bubble>) = l.sortedWith(compareBy({ home(it) }, { it.box.centerY() })).map { it.text }
         if (said.isEmpty()) return Stage(beds.lastOrNull()?.ifEmpty { null }, emptyList(), sounds(noises))
@@ -447,26 +507,42 @@ class ComicTale(private val context: Context, book: Book, private val file: (Str
     /** The panels were stored with the page; the side the book is read from may have changed since. */
     private fun ordered(l: List<Bubble>, page: Int, panels: List<RectF>? = null, tall: Float = 0f): List<Bubble> {
         if (panels == null && by(page) == AI && !turned(page)) return l
-        return row(l, panels ?: panels(dir, page), book.rtl, if (tall > 0) tall else tall(dir, page))
+        return row(l, panels ?: panels(dir, page), right, if (tall > 0) tall else tall(dir, page))
     }
     /** Whether loose words are only part of the drawing: a noise, or a sign that nobody has to read. */
     private fun painted(t: String, sure: Float, lang: String?, eyes: Boolean): Boolean { val l = Regex("[\\p{L}']+").findAll(t.lowercase()).map { it.value }.toList(); if (l.size < 2 && t.none { it.code > 0x2E80 }) return true; if (sure < .5f) return true; if (!eyes || lang != null && lang != "en" || l.isEmpty()) return false; val c = common(context); val long = l.filter { it.length > 2 }; return long.isEmpty() || long.count { it in c } < long.size * .5f }
     private fun upright(t: String, r: RectF): Boolean { val far = t.count { it.code in 0x3040..0x9FFF }; if (far * 2 < t.count { it.isLetter() }) return false; val kana = t.any { it.code in 0x3040..0x30FF }; return if (kana) r.width() < r.height() * 2.2f else r.height() > r.width() * 1.6f }
     private fun by(page: Int) = load(dir, page)?.second
-    private fun turned(page: Int) = turned(dir, page, book.rtl)
+    private fun turned(page: Int) = turned(dir, page, right)
 
-    // ---- with the reader's own key, an AI says who is who ----
-    private fun asked(ai: Ai, page: Bitmap, l: List<Bubble>, lang: String): List<Bubble>? = try {
-        val s = min(1f, 1600f / max(page.width, page.height)); val small = Panels.shrink(page, (page.width * s).roundToInt(), (page.height * s).roundToInt()); val o = java.io.ByteArrayOutputStream(); small.compress(Bitmap.CompressFormat.JPEG, 85, o); if (small !== page) small.recycle()
-        answer(ai.see(o.toByteArray(), ask(l, lang, book.rtl, cast.roles.map { it.name }.filter { it.isNotEmpty() })), l, cast).also { if (it != null) Ai.told?.invoke(null) }
-    } catch (e: AiTrouble) { if (e.later) Ai.rest = android.os.SystemClock.elapsedRealtime() + 5 * 60_000; Ai.told?.invoke(e); null } catch (_: java.io.IOException) { null }
+    // ---- with the reader's own key, an AI goes over what the device saw ----
+    private fun better(ai: Ai, page: Int, lang: String): List<Bubble>? = try {
+        val began = android.os.SystemClock.elapsedRealtime(); val l = look(page, lang, false); val o = java.io.ByteArrayOutputStream(); val spoken = l.filter { it.who > NOISE }
+        synchronized(sight) { if (shut) null else print.picture(page, 2000) }?.let { b -> val s = min(1f, 2000f / max(b.width, b.height)); val small = Panels.shrink(b, (b.width * s).roundToInt(), (b.height * s).roundToInt()); small.compress(Bitmap.CompressFormat.JPEG, 84, o); if (small !== b) small.recycle(); b.recycle() }
+        val before = if (page > 0) load(dir, page - 1)?.first?.filter { it.who >= UNSEEN }?.takeLast(3)?.map { x -> (cast.roles.firstOrNull { it.id == cast.now(x.who) }?.name?.ifEmpty { null } ?: if (x.who == NARRATOR) "caption" else "someone") to x.text }.orEmpty() else emptyList()
+        if (o.size() == 0) null else hear(ai.see(o.toByteArray(), ask(spoken, lang, right, cast.roles.filter { it.name.isNotEmpty() }.sortedByDescending { it.page }.take(24).map { r -> r.name + listOf(r.look, r.age).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" } }, before)), spoken, cast, page)?.let { t ->
+            if (t.right != null && t.right != right) { right = t.right; turned?.invoke(right) }
+            val all = t.l + (t.noises ?: l.filter { it.who == NOISE }); cast.save(); synchronized(sight) { val j = JSONObject(at(dir, page).readText()); val n = j.optJSONArray("panels")?.length() ?: 1; if (t.bed != null) j.put("beds", JSONArray(List(max(1, n)) { t.bed })); j.put("by", AI).put("rtl", right).put("bubbles", write(all)); at(dir, page).writeText(j.toString()) }
+            Ai.told?.invoke(null); val ms = android.os.SystemClock.elapsedRealtime() - began; app.bookworm.data.Journal.note("The AI went over page ${page + 1} in ${ms / 1000} s: ${t.missed} balloons the device had missed"); if (app.bookworm.data.Learn.ai) teach(ai, page, spoken, t, ms, lang); all }
+    } catch (e: AiTrouble) { if (!shut) { if (e.later) Ai.hold(e); Ai.told?.invoke(e) }; null } catch (_: java.io.IOException) { null } catch (_: org.json.JSONException) { null }
 
-    private fun save(page: Int, l: List<Bubble>, by: String, panels: List<RectF>, tall: Float, beds: List<String>, places: FloatArray?) = try { dir.mkdirs(); at(dir, page).writeText(JSONObject().put("by", by).put("rtl", book.rtl).put("tall", tall.toDouble()).put("beds", JSONArray(beds)).put("places", JSONArray(places?.map { it.toDouble() }.orEmpty())).put("panels", JSONArray(panels.map(::put))).put("bubbles", JSONArray(l.map { JSONObject().put("text", it.text).put("box", put(it.box)).put("who", it.who).put("lines", JSONArray(it.lines.map(::put))) })).toString()) } catch (_: java.io.IOException) {}
-    @Synchronized override fun close() { print.close(); eye?.close(); eye = null }
+    /** What the AI did better, for a later version to do by itself: places, order and kinds, and single words. No sentence and no picture. */
+    private fun teach(ai: Ai, page: Int, mine: List<Bubble>, t: Told, ms: Long, lang: String) {
+        fun kind(w: Int) = when { w == NARRATOR -> "c"; w == SIGN -> "s"; w == UNSEEN -> "u"; else -> "p" }
+        fun pc(r: RectF) = JSONArray(listOf(r.left, r.top, r.right, r.bottom).map { (it * 100).roundToInt() })
+        val order = t.l.map { b -> mine.indexOfFirst { it.box == b.box } }; val j = try { JSONObject(at(dir, page).readText()) } catch (_: Exception) { return }
+        app.bookworm.data.Learn.note("ai", "comic", ms, "from" to ai.maker.name, "lang" to lang, "rtl" to right, "tall" to j.optDouble("tall"), "panels" to JSONArray(panels(dir, page).orEmpty().map(::pc)), "boxes" to JSONArray(t.l.map { pc(it.box) }), "order" to JSONArray(order), "missed" to t.missed,
+            "kinds" to JSONArray(t.l.mapIndexed { i, b -> (order[i].takeIf { it >= 0 }?.let { kind(mine[it].who) } ?: "-") + kind(b.who) }), "who" to JSONArray(t.l.mapIndexed { i, b -> JSONArray(listOf(order[i].takeIf { it >= 0 }?.let { cast.now(mine[it].who) }, cast.now(b.who))) }),
+            "words" to JSONArray(app.bookworm.data.Learn.words(order.filter { it >= 0 }.flatMap { mine[it].text.split(Regex("\\s+")) }, t.l.filterIndexed { i, _ -> order[i] >= 0 }.flatMap { it.text.split(Regex("\\s+")) }).map { JSONArray(it) }), "noises" to JSONArray(t.painted.map { JSONArray(listOf(it.first.take(24), it.second)) }))
+    }
+
+    private fun save(page: Int, l: List<Bubble>, by: String, panels: List<RectF>, tall: Float, beds: List<String>, places: FloatArray?) = try { dir.mkdirs(); at(dir, page).writeText(JSONObject().put("by", by).put("rtl", right).put("tall", tall.toDouble()).put("beds", JSONArray(beds)).put("places", JSONArray(places?.map { it.toDouble() }.orEmpty())).put("panels", JSONArray(panels.map(::put))).put("bubbles", write(l)).toString()) } catch (_: java.io.IOException) {}
+    override fun close() { shut = true; if (scout.isInitialized()) scout.value.shutdownNow(); if (clerk.isInitialized()) clerk.value.shutdownNow(); synchronized(sight) { print.close(); eye?.close(); eye = null } }
 
     companion object {
-        val FILES = listOf("finder.onnx", "eye.onnx", "pen.onnx", "letters.txt", "heads.onnx", "faces.onnx", "woman.bin"); private const val AI = "ai"; private const val EYE = "eye3"
+        val FILES = listOf("finder.onnx", "eye.onnx", "pen.onnx", "letters.txt", "heads.onnx", "faces.onnx", "woman.bin"); private const val AI = "ai"; private const val EYE = "eye4"; private val POINTER = Regex("(?i)^\\W*read this way\\W*$")
         private fun at(dir: File, page: Int) = File(dir, "comic-$page.json")
+        private fun write(l: List<Bubble>) = JSONArray(l.map { JSONObject().put("text", it.text).put("box", put(it.box)).put("who", it.who).put("lines", JSONArray(it.lines.map(::put))) })
         private fun put(r: RectF) = JSONArray(listOf(r.left.toDouble(), r.top.toDouble(), r.right.toDouble(), r.bottom.toDouble()))
         private fun box(a: JSONArray) = RectF(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())
         private fun load(dir: File, page: Int): Pair<List<Bubble>, String>? { val f = at(dir, page); if (!f.isFile) return null; return try { val o = JSONObject(f.readText()); val a = o.getJSONArray("bubbles"); (0 until a.length()).map { a.getJSONObject(it).let { b -> Bubble(b.getString("text"), box(b.getJSONArray("box")), b.getInt("who"), b.optJSONArray("lines")?.let { a2 -> (0 until a2.length()).map { box(a2.getJSONArray(it)) } }.orEmpty()) } } to o.getString("by") } catch (_: Exception) { null } }
@@ -493,18 +569,40 @@ class ComicTale(private val context: Context, book: Book, private val file: (Str
             return p.indices.flatMap { i -> Panels.talk(at[i].orEmpty(), rtl, tall, { it.box }) { it.text } } + loud
         }
 
-        fun ask(l: List<Bubble>, lang: String, rtl: Boolean, met: List<String>) = "This is a page of a comic in ${java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.ENGLISH)}" + (if (rtl) ", read from right to left" else "") + ". It is going to be read aloud with a voice for each character. These balloons and captions were found on it, with their places in percent of the page from the left and the top:\n" +
+        fun ask(l: List<Bubble>, lang: String, rtl: Boolean, met: List<String>, before: List<Pair<String, String>> = emptyList()) = "This is a page of a comic in ${java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.ENGLISH)}" + (if (rtl) ", read from right to left" else "") + ". It is going to be performed aloud: a narrator for the captions, a voice of their own for each character, and sounds for what can be heard in the pictures. An app on the device has already found these balloons and captions, with their places in percent of the page from the left and the top. It makes mistakes with words, order and kind, and it misses some:\n" +
             l.withIndex().joinToString("\n") { (i, b) -> "${i + 1}: left ${(b.box.left * 100).roundToInt()}, top ${(b.box.top * 100).roundToInt()}, right ${(b.box.right * 100).roundToInt()}, bottom ${(b.box.bottom * 100).roundToInt()}, perhaps: ${b.text.replace('\n', ' ')}" } +
-            (if (met.isEmpty()) "" else "\nCharacters named on earlier pages: ${met.joinToString(", ")}. Use the same names for them.") +
-            "\nAnswer only with a JSON array in reading order, with one object for each number: {\"n\": number, \"text\": the exact words printed there, \"kind\": \"speech\", \"thought\", \"caption\" or \"sound\", \"who\": the name of the speaker or a short description if the name is not known, \"sex\": \"f\", \"m\" or \"?\"}. For captions and sounds leave \"who\" empty."
+            (if (before.isEmpty()) "" else "\nThe page before ended with: " + before.joinToString(" / ") { (n, t) -> "$n: ${t.replace('\n', ' ').take(160)}" }) +
+            (if (met.isEmpty()) "" else "\nCharacters met so far: ${met.joinToString("; ")}. Use exactly these names for them.") +
+            "\nLook at the whole page first: which way it is read, who is in each panel, and whose mouth each tail points to. Balloons joined to each other belong to one speaker. A white box and a dark box that answer each other are two voices, so give each a name. A person who is only described so far gets their real name as soon as it is known." +
+            "\nAnswer only with one JSON object:" +
+            "\n{\"direction\": \"ltr\" or \"rtl\", \"people\": [{\"name\": the name, \"before\": what they were called in the list above if that was only a description, else \"\", \"look\": a few words, \"age\": \"child\", \"young\", \"adult\" or \"old\"}]," +
+            "\n\"items\": in the order they are read, one object for each number and for each balloon or caption that was missed: {\"n\": number, or 0 if it was missed, \"box\": [left, top, right, bottom] in percent, only if it was missed, \"text\": the exact words printed there, with words that were divided at the end of a line put together, \"kind\": \"speech\", \"thought\", \"caption\", \"place\" for the name of a place or a time, \"sound\" for a painted noise, or \"skip\" for page numbers, signatures, advertisements and what is no text, \"who\": the name of the speaker or a short description if the name is not known, \"sex\": \"f\", \"m\" or \"?\"}. For all but speech and thought leave \"who\" empty, unless a caption is a character's own voice." +
+            "\n\"sounds\": painted noises and other things that would clearly be heard, at most 6: {\"text\": the painted letters or \"\", \"sound\": one of the names below, \"box\": [left, top, right, bottom] in percent}," +
+            "\n\"place\": what is heard in the background of most of the page: one of ${Director.BED_NAMES.sorted().joinToString(", ")}; or \"\" for nothing}" +
+            "\nNames of sounds: ${(Sounds.ALL - Director.BED_NAMES).sorted().joinToString(", ")}."
+
+        /** What the AI made of a page. [noises] and [bed] are null when it said nothing about them; [painted] are the letters of noises and the sounds they stand for. */
+        class Told(val l: List<Bubble>, val noises: List<Bubble>?, val bed: String?, val right: Boolean?, val missed: Int, val painted: List<Pair<String, String>>)
 
         /** What the AI said, put in the places of the balloons; null if it makes no sense. */
-        fun answer(said: String, l: List<Bubble>, cast: Cast): List<Bubble>? {
-            val a = try { JSONArray(said.substring(said.indexOf('['), said.lastIndexOf(']') + 1)) } catch (_: Exception) { return null }; val out = LinkedHashMap<Int, Bubble>()
-            for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; val n = o.optInt("n") - 1; val b = l.getOrNull(n) ?: continue; val t = Script2.tidy(o.optString("text")).take(600).ifBlank { b.text }; val who = o.optString("who").trim().take(40)
-                out.putIfAbsent(n, Bubble(t, b.box, if (b.who == SIGN && o.optString("kind") == "sound") SIGN else if (o.optString("kind") in listOf("caption", "sound")) NARRATOR else if (who.isEmpty() || who == "?" || who.equals("unknown", true)) UNSEEN else cast.named(who, when (o.optString("sex")) { "f" -> true; "m" -> false; else -> null }).id, b.lines)) }
-            // what it left out stays as the device read it
-            if (out.size * 2 < l.size) return null; l.indices.filter { it !in out }.forEach { out[it] = l[it] }; return if (out.size == l.size && a.length() >= l.size) out.values.toList() else out.toSortedMap().values.toList()
+        fun answer(said: String, l: List<Bubble>, cast: Cast): List<Bubble>? = hear(said, l, cast)?.l
+        fun hear(said: String, l: List<Bubble>, cast: Cast, page: Int = -9): Told? {
+            val from = said.indexOfAny(charArrayOf('{', '[')); if (from < 0) return null; val o: JSONObject; val a: JSONArray
+            try { if (said[from] == '{') { o = JSONObject(said.substring(from, said.lastIndexOf('}') + 1)); a = o.optJSONArray("items") ?: return null } else { o = JSONObject(); a = JSONArray(said.substring(from, said.lastIndexOf(']') + 1)) } } catch (_: Exception) { return null }
+            fun box(j: JSONObject): RectF? = j.optJSONArray("box")?.takeIf { it.length() == 4 }?.let { b -> val v = FloatArray(4) { (b.optDouble(it, -1.0) / 100).toFloat() }; if (v.any { it.isNaN() || it < -.02f || it > 1.02f } || v[2] - v[0] < .008f || v[3] - v[1] < .005f) null else RectF(v[0].coerceIn(0f, 1f), v[1].coerceIn(0f, 1f), v[2].coerceIn(0f, 1f), v[3].coerceIn(0f, 1f)) }
+            val out = ArrayList<Pair<Int, Bubble>>(); val seen = HashSet<Int>(); var missed = 0
+            for (i in 0 until a.length()) { val j = a.optJSONObject(i) ?: continue; val n = j.optInt("n") - 1; val b = l.getOrNull(n); val kind = j.optString("kind"); val sound = kind == "sound" || kind == "skip"
+                if (b == null) { // one the device had not seen; what lies on another it had seen is that one again
+                    val r = box(j) ?: continue; if (sound || l.any { ComicEye.cover(it.box, r) > .5f * min(ComicEye.area(it.box), ComicEye.area(r)) } || out.any { ComicEye.cover(it.second.box, r) > .5f * ComicEye.area(r) }) continue; val t = Script2.tidy(j.optString("text")).take(600); if (t.none { it.isLetterOrDigit() } || missed >= 12) continue; missed++; out += -1 to Bubble(t, r, voice(j, kind, UNSEEN, cast, page)); continue }
+                if (!seen.add(n)) continue; val t = Script2.tidy(j.optString("text")).take(600).ifBlank { b.text }; out += n to Bubble(t, b.box, if (kind == "skip" || sound && (b.who == SIGN || Noise.sound(t) != null)) SIGN else if (sound) NARRATOR else voice(j, kind, b.who, cast, page), b.lines) }
+            // what it left out stays as the device read it, after the one it stood behind
+            if (seen.size * 2 < l.size || out.isEmpty()) return null
+            for (n in l.indices) if (n !in seen) { val at = out.indexOfFirst { it.first == n - 1 }; out.add(if (at >= 0) at + 1 else if (n == 0) 0 else out.size, n to l[n]) }
+            o.optJSONArray("people")?.let { p -> for (i in 0 until min(30, p.length())) p.optJSONObject(i)?.let { cast.learn(it.optString("name").trim().take(40), it.optString("before").trim().take(40), it.optString("look").trim(), it.optString("age")) } }
+            val painted = ArrayList<Pair<String, String>>(); val noises = o.optJSONArray("sounds")?.let { s -> (0 until min(8, s.length())).mapNotNull { i -> val j = s.optJSONObject(i) ?: return@mapNotNull null; val n = j.optString("sound"); if (n !in Sounds.ALL || n in Director.BED_NAMES) return@mapNotNull null; val r = box(j) ?: return@mapNotNull null; j.optString("text").trim().takeIf { it.isNotEmpty() }?.let { painted += it to n }; Bubble(n, r, NOISE) } }
+            return Told(out.map { it.second }, noises, if (o.has("place")) o.optString("place").takeIf { it in Director.BED_NAMES } ?: "" else null, when (o.optString("direction")) { "rtl" -> true; "ltr" -> false; else -> null }, missed, painted)
         }
+        private fun voice(j: JSONObject, kind: String, seen: Int, cast: Cast, page: Int): Int { val who = j.optString("who").trim().take(40); val nobody = who.isEmpty() || who == "?" || who.equals("unknown", true) || who.equals("narrator", true)
+            return if (kind == "place" || kind == "caption" && nobody) NARRATOR else if (nobody) (if (seen >= 0) seen else UNSEEN) else cast.named(who, when (j.optString("sex")) { "f" -> true; "m" -> false; else -> null }, seen, page).id }
     }
 }

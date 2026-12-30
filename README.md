@@ -19,7 +19,7 @@ Something is wrong, or you have an idea? Use Settings, Help, Report a problem in
 
 ## Not perfect yet
 
-- Comics: the order of the balloons and who is speaking are sometimes wrong, and painted noises are partly guessed
+- Comics and manga: who is speaking is sometimes wrong, and noises painted into black and white pages are mostly missed, unless you use an AI with your own key
 - Sound effects sometimes do not fit, and are for English only
 - The Urdu voice, and the reading of scanned Urdu pages, need work
 - Hard scans in any language are still misread
@@ -44,12 +44,22 @@ Something is wrong, or you have an idea? Use Settings, Help, Report a problem in
 - Poems are recited; English verse runs on where its sentences do, and old words are said whole
 - Comics and manga (CBZ, CBR, CB7) as pages, panel by panel or as one strip, read aloud with a voice for each speaker
 - English stories have sounds: what happens in a sentence is heard as it is read, from over 200 recordings; each kind can be turned off
+- Manga is read from the right. With your own AI key (Settings, Integrations) comics get the right speakers, their names and feelings, and the noises
 - Zoom, brightness, page and text colours, and a jump to any page
 - Books are sorted into sections by their details, title and first pages
 - Reads scanned Urdu, Persian and Arabic pages, on the device or with an AI and your own key
 - Covers, spines and shelves to dress as you like
 - Dictionary, highlights, awards and backup, all on the device
 - A log of what the app did, kept on the device, and problem reports that become issues here; names of books and files are taken out first
+
+## Privacy
+
+Books, places and settings stay on the device. The app asks once whether it may help to improve Bookworm, and sends nothing unless you say yes. You can change your mind in Settings, Help, see what is waiting to be sent, and delete everything that was sent.
+
+- **Problems and speed**: crashes, errors, how long the narrator took to start, slow screens, and which parts of the app are used
+- **What your AI set right**, only with your own AI key: single words the device misread, and how often it was wrong about who speaks or missed a balloon
+
+With it go the version of the app and of Android, the kind of device, and a number made by chance. Never sent: names of books, their sentences or pictures, keys, names or addresses. Notes are deleted after 180 days. What the server does is in [`server`](server); a build without `learn.url` in `local.properties` has none of this and never asks.
 
 ## Build
 

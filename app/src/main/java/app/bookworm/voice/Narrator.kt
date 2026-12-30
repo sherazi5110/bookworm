@@ -39,19 +39,20 @@ interface Outlet {
 }
 
 private class Loudspeaker : Outlet {
-    private var t: AudioTrack? = null; private var rate = 0; private var speed = 1f; private var tone = 1f; private var loud = 1f
+    @Volatile private var t: AudioTrack? = null; private var rate = 0; private var speed = 1f; private var tone = 1f; private var loud = 1f
     override fun open(rate: Int) {
         if (t != null && this.rate == rate) return; close(); this.rate = rate
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         t = AudioTrack.Builder().setAudioAttributes(ATTRIBUTES).setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min * 2, rate * 2 * 2 / 5)).build()
         pace(speed, tone); t?.play()
     }
-    override fun write(b: ShortArray, from: Int, n: Int) = t?.write(b, from, n) ?: -1
-    override val heard get() = (t?.playbackHeadPosition ?: 0).toLong() and 0xFFFFFFFFL
+    /** 0 when the line was closed or replaced meanwhile, which happens when the reader stops or goes elsewhere: that is no trouble. */
+    override fun write(b: ShortArray, from: Int, n: Int): Int { val x = t ?: return 0; return try { x.write(b, from, n).let { if (it < 0 && x !== t) 0 else it } } catch (_: IllegalStateException) { if (x !== t) 0 else -1 } }
+    override val heard get() = (try { t?.playbackHeadPosition } catch (_: IllegalStateException) { null } ?: 0).toLong() and 0xFFFFFFFFL
     override fun pause() { try { t?.pause() } catch (_: IllegalStateException) {} }
     override fun play() { try { t?.play() } catch (_: IllegalStateException) {} }
     override fun empty() { val r = rate; close(); if (r > 0) open(r) }
-    override fun close() { t?.let { try { it.pause(); it.flush() } catch (_: IllegalStateException) {}; it.release() }; t = null; rate = 0 }
+    override fun close() { val x = t; t = null; rate = 0; x?.let { try { it.pause(); it.flush() } catch (_: IllegalStateException) {}; it.release() } }
     override fun pace(speed: Float, tone: Float) { this.speed = speed; this.tone = tone; try { t?.playbackParams = PlaybackParams().setSpeed(speed).setPitch(tone).setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT) } catch (_: RuntimeException) {} }
     override fun loud(v: Float) { loud = v; try { t?.setVolume(v) } catch (_: IllegalStateException) {} }
 }
@@ -96,10 +97,24 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     /** Whether the language of the book is known. */
     private var sure = true
     var tongue: (Book) -> String? = { null }; var about: (Book) -> String = { "" }; /** Parts of a book the reader wants left out. */ var skips: (Book) -> List<IntRange> = { emptyList() }; var tune: (Book) -> String? = { null }
+    /** Told when a comic turns out to be read from the other side. */
+    var turned: (Book, Boolean) -> Unit = { _, _ -> }
 
     val desk: Desk = desk ?: Mixer(context, scope); private var stir: Job? = null
     val music = Music(context, scope) { m -> TRACKS[m].orEmpty().map { voices.at(it.part) to it.gain }.filter { it.first.isFile } }; private var tale: Tale? = null; private var job: Job? = null; private var at = 0 to 0; private val paused = MutableStateFlow(false)
     @OptIn(ExperimentalCoroutinesApi::class) private val work = Dispatchers.Default.limitedParallelism(1)
+
+    // ---- kept at hand for a while, so that going on is quick ----
+    private var rested: Tale? = null; private var idle: Job? = null; private val guesses = context.getSharedPreferences("tongues", Context.MODE_PRIVATE)
+    /** When the reader asked to be read to, and how long each step took. */
+    private var asked = 0L; private val steps = ArrayList<Pair<String, Long>>()
+    private fun step(what: String) { if (asked > 0) steps += what to SystemClock.elapsedRealtime() - asked }
+    /** After some minutes without a word, the voice and the book are let go. */
+    private fun later() { idle?.cancel(); idle = scope.launch { delay(REST); if (book == null) { drop(); withContext(work) { engine.close() } } } }
+    fun letGo() = drop()
+    private fun drop() { rested?.let { t -> scope.launch(Dispatchers.IO + NonCancellable) { t.close() } }; rested = null }
+    /** Has the voice for [b] ready, because the reader has it open and is likely to listen. */
+    fun warm(b: Book) { if (playing || book != null) return; val v = (tongue(b) ?: guesses.getString(b.id, null))?.let(::best) ?: return; scope.launch(Dispatchers.IO) { try { engine.warm(v) } catch (e: CancellationException) { throw e } catch (e: Exception) { app.bookworm.data.Journal.trouble("Getting the voice ready", e) } }; later() }
 
     /** The chapters of the book, for books that have them. */
     val chapters: List<String> get() = tale?.names.orEmpty()
@@ -116,16 +131,18 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     /** Starts at [position]; with [within], at the sentence around that letter of the part. */
     /** A word or a page the reader has asked for is read even if such pages are left out. */
     fun start(b: Book, position: Int, within: Int? = null, aim: Aim = Aim.Near) {
-        val sure = aim != Aim.Near; chosen = null; if (sure) chosen = position
-        wanted = Triple(b, position, within); hush(); val again = tale?.takeIf { book?.id == b.id && (it is ComicTale) == b.comic }; if (again == null) { shut(); book = b }; problem = null; need = null; waiting = true; playing = true; paused.value = false; ask(); ListenService.start(context)
+        asked = SystemClock.elapsedRealtime(); steps.clear(); idle?.cancel(); val sure = aim != Aim.Near; chosen = null; if (sure) chosen = position
+        wanted = Triple(b, position, within); hush(); rested?.let { if (it.book.id == b.id && (it is ComicTale) == b.comic && it.book.filePath == b.filePath) { shut(); tale = it; book = b; rested = null } else drop() }; val again = tale?.takeIf { book?.id == b.id && (it is ComicTale) == b.comic }; if (again == null) { shut(); book = b }; (again as? ComicTale)?.right = b.rtl; problem = null; need = null; waiting = true; playing = true; paused.value = false; ask(); ListenService.start(context)
         job = scope.launch {
             try {
-                val t = again ?: withContext(Dispatchers.IO) { open(context, b) }.also { tale = it; if (it is ComicTale) { it.first = position; it.looks = { p -> looking = p } } }
-                if (again == null) { val s = withContext(work) { t.sample() }; val l = tongue(b) ?: if (t.pictures) Speech.guess("${b.title} ${b.author} ${b.filePath?.substringAfterLast('/').orEmpty()} ${about(b)}") else Speech.language(s.ifBlank { b.title }); known = l != null; lang = l ?: if (b.rtl) "ur" else "en"; mood = Mood.of(b, s) } else tongue(b)?.let { lang = it; known = true }
+                // the voice is loaded while the book is opened
+                val before = tongue(b) ?: guesses.getString(b.id, null); if (again == null) before?.let(::best)?.let { v -> launch(Dispatchers.IO) { try { engine.warm(v) } catch (e: CancellationException) { throw e } catch (_: Exception) {}; step("voice") } }
+                val t = again ?: withContext(Dispatchers.IO) { open(context, b) }.also { tale = it; if (it is ComicTale) { it.first = position; it.looks = { p -> looking = p }; it.turned = { r -> scope.launch { turned(b, r) } } } }; step("open")
+                if (again == null && before != null && guesses.contains(b.id + "~mood") && (t is ComicTale || t is TextTale || tongue(b) != null)) { lang = before; known = true; mood = Mood.named(guesses.getString(b.id + "~mood", "").orEmpty()) ?: Mood.of(b, "") } else if (again == null) { val s = withContext(work) { t.sample() }; val l = tongue(b) ?: if (t.pictures) Speech.guess("${b.title} ${b.author} ${b.filePath?.substringAfterLast('/').orEmpty()} ${about(b)}") else Speech.language(s.ifBlank { b.title }); known = l != null; lang = l ?: if (b.rtl) "ur" else "en"; mood = Mood.of(b, s); if (l != null) guesses.edit().putString(b.id, l).putString(b.id + "~mood", mood.name).apply() } else tongue(b)?.let { lang = it; known = true }
                 if (t is ComicTale && COMIC.id !in voices.here) throw ComicTale.NoEye(lang); if (!known) { need = Need.Tongue(lang); rest(); return@launch }
-                t.lang = lang; val v = best(lang); voice = v; if (v == null) { need = Need.AVoice(lang); rest(); return@launch }; company = company(); app.bookworm.data.Journal.note("Narrator reads «${b.title}» (${b.format}) from $position, voice ${v.id}, language $lang, sounds ${if (settings().scenes) "on" else "off"}, music ${settings().music}")
+                step("language"); t.lang = lang; val v = best(lang); voice = v; if (v == null) { need = Need.AVoice(lang); rest(); return@launch }; company = company(); app.bookworm.data.Journal.note("Narrator reads «${b.title}» (${b.format}) from $position, voice ${v.id}, language $lang, sounds ${if (settings().scenes) "on" else "off"}, music ${settings().music}")
                 val (part, from) = withContext(work) { t.find(position) }; at = part to (within?.let { if (sure) withContext(work) { t.bare = settings().bare; t.near(part, it) } else it } ?: from); if (sure) chosen = part; inside = within != null || aim == Aim.Word; fresh = aim == Aim.Page; tunes(); tell(t, v)
-            } catch (e: CancellationException) { throw e } catch (e: ComicTale.NoEye) { need = Need.Comics(e.lang); rest() } catch (e: Print.NoLetters) { need = Need.Letters(e.lang); rest() } catch (e: Throwable) { fail(e) }
+            } catch (e: CancellationException) { throw e } catch (e: ComicTale.NoEye) { need = Need.Comics(e.lang); rest() } catch (e: Print.NoLetters) { need = Need.Letters(e.lang); rest() } catch (e: Throwable) { if (!isActive) throw CancellationException(); fail(e) }
         }
     }
 
@@ -146,7 +163,8 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     private fun hush() { job?.cancel(); job = null; outlet.close(); now = null; stir?.cancel(); desk.resume(); trial?.cancel(); trying = null }
     private fun quiet() { stir?.cancel(); desk.stop() }
     private fun shut() { tale?.let { t -> scope.launch(Dispatchers.IO + NonCancellable) { t.close() } }; tale = null }
-    fun stop() { if (playing) app.bookworm.data.Journal.note("Narrator stops at $at"); hush(); shut(); playing = false; waiting = false; book = null; sleep = null; need = null; quiet(); music.stop(); unask(); ListenService.stop(context); scope.launch(work) { engine.close() } }
+    /** With [wholly], nothing of the book is kept at hand: its file may be about to go. */
+    fun stop(wholly: Boolean = false) { if (playing) app.bookworm.data.Journal.note("Narrator stops at $at"); hush(); drop(); if (wholly) shut() else { rested = tale; tale = null }; playing = false; waiting = false; book = null; sleep = null; need = null; quiet(); music.stop(); unask(); ListenService.stop(context); later() }
 
     /** Goes back or on by a sentence. */
     fun skip(by: Int) { val l = lines; val b = book ?: return; val i = index + by; val t = tale ?: return
@@ -154,8 +172,8 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
         restart(b) }
     /** After another voice or language was chosen, the sentence starts again in the new one. */
     fun changed() { val b = book ?: return; if (job?.isActive == true || playing) restart(b) else { tongue(b)?.let { lang = it }; voice = best(lang) } }
-    private fun restart(b: Book) { val p = at; val t = tale ?: return; hush(); playing = true; paused.value = false; waiting = true; ask(); ListenService.start(context)
-        job = scope.launch { try { tongue(b)?.let { lang = it }; t.lang = lang; val v = best(lang); voice = v; if (v == null) { wanted = Triple(b, t.place(p.first, p.second), if (t is TextTale) null else p.second); need = Need.AVoice(lang); rest() } else { company = company(); at = p; inside = true; fresh = false; tunes(); tell(t, v) } } catch (e: CancellationException) { throw e } catch (e: ComicTale.NoEye) { need = Need.Comics(e.lang); rest() } catch (e: Print.NoLetters) { wanted = Triple(b, t.place(p.first, p.second), if (t is TextTale) null else p.second); need = Need.Letters(e.lang); rest() } catch (e: Throwable) { fail(e) } } }
+    private fun restart(b: Book) { asked = 0; val p = at; val t = tale ?: return; hush(); playing = true; paused.value = false; waiting = true; ask(); ListenService.start(context)
+        job = scope.launch { try { tongue(b)?.let { lang = it }; t.lang = lang; val v = best(lang); voice = v; if (v == null) { wanted = Triple(b, t.place(p.first, p.second), if (t is TextTale) null else p.second); need = Need.AVoice(lang); rest() } else { company = company(); at = p; inside = true; fresh = false; tunes(); tell(t, v) } } catch (e: CancellationException) { throw e } catch (e: ComicTale.NoEye) { need = Need.Comics(e.lang); rest() } catch (e: Print.NoLetters) { wanted = Triple(b, t.place(p.first, p.second), if (t is TextTale) null else p.second); need = Need.Letters(e.lang); rest() } catch (e: Throwable) { if (!isActive) throw CancellationException(); fail(e) } } }
 
     fun tunes() {
         val b = book ?: return; val s = settings(); music.level = s.level; val pick = tune(b) ?: s.music
@@ -184,11 +202,13 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
         launch(work) {
             var part = first.first; var from = first.second; var broken = 0; val director = Director(); val scenes = Director.knows(lang); var rate = 22050
             while (part < t.parts) {
-                t.bare = settings().bare; if (part != chosen && part < t.parts - 1 && pass(t, part)) { part++; from = 0; inside = false; continue }
-                val told = t.text(part); if (t is ComicTale && told.text.isBlank()) { silent(t, part, rate)?.let { l -> l.saying!!.hits.takeIf { settings().scenes }?.let { ready(it) }; ahead.first { it < AHEAD }; queue.send(l); ahead.value += l.sound!!.seconds }; part++; from = 0; continue }; val all = Speech.cut(told.text, lang, told.title, settings().recite); if (all.isNotEmpty() || part == t.parts - 1) {
-                    var i = all.indexOfFirst { it.from >= from - 1 && it.from >= told.skip }.let { if (it >= 0) it else if (from > 0 && all.isNotEmpty() && !(fresh && part < t.parts - 1)) all.size - 1 else all.size }
+                val opening = part == first.first; if (t is ComicTale) t.patience = { ((ahead.value - 5) * 1000).toLong().coerceIn(if (opening) 3500L else 1500L, 40_000L) }; t.bare = settings().bare; if (part != chosen && part < t.parts - 1 && pass(t, part)) { part++; from = 0; inside = false; continue }
+                val told = t.text(part); if (opening) step("page"); if (t is ComicTale && told.text.isBlank()) { silent(t, part, rate)?.let { l -> l.saying!!.hits.takeIf { settings().scenes }?.let { ready(it) }; ahead.first { it < AHEAD }; queue.send(l); ahead.value += l.sound!!.seconds }; part++; from = 0; continue }; var all = Speech.cut(told.text, lang, told.title, settings().recite, told.skip); if (all.isNotEmpty() || part == t.parts - 1) {
+                    // a page the reader begins with is read from its very top, even if a sentence of the page before ends there
+                    val top = if (opening && from <= 0 && !inside) 0 else told.skip; var i = all.indexOfFirst { it.from >= from - 1 && it.from >= top }.let { if (it >= 0) it else if (from > 0 && all.isNotEmpty() && !(fresh && part < t.parts - 1)) all.size - 1 else all.size }
                     // stopped inside a sentence: that sentence again, unless the reader has only just come to this page
                     if (!fresh && from > 0 && i > 0 && first.first == part && all[i - 1].let { it.to > from && (inside || from - it.from < 60) && it.from >= told.skip }) i--; inside = false; fresh = false
+                    if (opening && asked > 0) all = Speech.brief(all, i, told.text, lang)
                     // the scene was set before this place: what was said of rain a few sentences ago still holds
                     fun scene(k: Int) = director.hear(told.text.substring(all[k].from, all[k].to), k == 0 || told.text.substring(all[k - 1].to, all[k].from).contains('\n'))
                     if (scenes) { if (t is TextTale) director.fresh(); if (t !is ComicTale) for (k in (i - Director.LASTS).coerceAtLeast(0) until i) scene(k) }
@@ -219,8 +239,20 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
                 val z = sleep; if (z != null && z != CHAPTER) { val left = z - n; if (left <= 0) withContext(Dispatchers.Main.immediate) { sleep = null; pause() } }
                 if (paused.value) { paused.first { !it }; counted = SystemClock.elapsedRealtime() }
             }
-            suspend fun put(b: ShortArray) { var o = 0; val step = rate / 20; while (o < b.size) { tick(); val n = outlet.write(b, o, minOf(step, b.size - o)); if (n < 0) throw IOException("The sound stopped. Try again."); if (n == 0) delay(10); o += n; written += n } }
-            for (l in queue) {
+            var broke = 0
+            suspend fun put(b: ShortArray) { var o = 0; val step = rate / 20; while (o < b.size) { tick(); ensureActive(); val n = outlet.write(b, o, minOf(step, b.size - o)); if (n == 0) delay(10)
+                if (n < 0) { // Android took the line away, as it does when headphones come or go: a new one, from here on
+                    if (++broke > 3) throw IOException("The sound stopped. Try again."); app.bookworm.data.Journal.trouble("The line of sound broke ($n) and was opened again"); val w = written
+                    withContext(Dispatchers.Main.immediate) { outlet.close(); outlet.open(rate); paced() }; for (i in marks.indices) marks[i] = (marks[i].first - w) to marks[i].second; mark -= w; written = 0; delay(100L * broke); continue }
+                if (n > 0 && written > rate * 10L) broke = 0; o += n; written += n } }
+            /** The next sentence. While it is not ready the reader is told so, and how long the silence was is noted. */
+            suspend fun next(): Line? {
+                var dry = 0L; val late = { if (dry > 0) SystemClock.elapsedRealtime() - dry else 0L }
+                while (true) { val r = queue.tryReceive(); if (r.isClosed) { r.exceptionOrNull()?.let { throw it }; return null }
+                    r.getOrNull()?.let { l -> late().takeIf { it > 700 && rate > 0 }?.let { ms -> app.bookworm.data.Journal.note("Silence of ${"%.1f".format(java.util.Locale.ROOT, ms / 1000f)} s before (${l.part}, ${l.phrase.from})"); app.bookworm.data.Learn.speed("narrator.gap", ms, "book" to kindOf(t), "voice" to v.pack, "newPage" to (l.i == 0), "ai" to (Ai.now != null)) }; return l }
+                    if (rate > 0 && outlet.heard >= written - rate / 20) { if (dry == 0L) dry = SystemClock.elapsedRealtime() else if (late() > 900 && !waiting) withContext(Dispatchers.Main.immediate) { waiting = true } }
+                    tick(); if (paused.value) dry = 0; delay(25) } }
+            while (true) { val l = next() ?: break
                 if (l.part != part) { part = l.part; if (sleep == CHAPTER && t is TextTale) { while (outlet.heard < written) { tick(); delay(30) }; withContext(Dispatchers.Main.immediate) { sleep = null; at = l.part to 0; pause() }; tick() } }
                 val s = l.sound
                 if (s != null) { if (s.rate != rate) { while (rate != 0 && outlet.heard < written - rate / 20) { tick(); delay(20) }; rate = s.rate; written = 0; withContext(Dispatchers.Main.immediate) { outlet.close(); outlet.open(rate); paced() } }; marks += written to l; put(s.data); ahead.value -= s.seconds }
@@ -235,7 +267,11 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     /** A page of a comic on which nobody speaks: it is shown for a moment, with what can be heard on it. */
     private fun silent(t: ComicTale, part: Int, rate: Int): Line? { val s = t.stage(part, 0, 0); val l = s.after.take(4).mapIndexed { k, n -> .5f + .7f * k to Hit(0, n) }; val z = Sound(ShortArray((rate * (2.4f + .4f * l.size)).toInt()), rate); return Line(part, 0, Phrase(0, 0, "", 0f), z, 0f, Saying(part, 0, 0, part, emptyList(), z.seconds, bed = s.bed, hits = l), emptyList()) }
 
-    private fun say(t: Tale, l: Line) { looking = null; if (t.cast != null) met++; waiting = false; lines = l.lines; index = l.i; at = l.part to l.phrase.from; now = l.saying; act(l.saying); book?.let { listener?.heard(it, t.place(l.part, l.phrase.from), l.phrase.from, t.done(l.part, l.phrase.to), l.phrase.to - l.phrase.from) } }
+    private fun kindOf(t: Tale) = when (t) { is ComicTale -> "comic"; is PageTale -> "pages"; else -> "text" }
+    /** The first words are being heard: how long that took, step by step. */
+    private fun begun(t: Tale) { if (asked == 0L) return; val ms = SystemClock.elapsedRealtime() - asked; asked = 0; val l = steps.toList(); app.bookworm.data.Journal.note("First words after ${"%.1f".format(java.util.Locale.ROOT, ms / 1000f)} s" + l.joinToString("") { (n, x) -> ", $n ${"%.1f".format(java.util.Locale.ROOT, x / 1000f)}" })
+        app.bookworm.data.Learn.speed("narrator.start", ms, "book" to kindOf(t), "voice" to voice?.pack, "lang" to lang, "ai" to (Ai.now != null), *l.map { (n, x) -> n to x }.toTypedArray()) }
+    private fun say(t: Tale, l: Line) { begun(t); looking = null; if (t.cast != null) met++; waiting = false; lines = l.lines; index = l.i; at = l.part to l.phrase.from; now = l.saying; act(l.saying); book?.let { listener?.heard(it, t.place(l.part, l.phrase.from), l.phrase.from, t.done(l.part, l.phrase.to), l.phrase.to - l.phrase.from) } }
 
     // ---- the scene around it ----
     private fun act(s: Saying?) {
@@ -275,7 +311,7 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     init { current = this }
 
     companion object {
-        const val CHAPTER = -1L; const val NONE = "none"; const val AUTO = "auto"; private const val AHEAD = 40f
+        const val CHAPTER = -1L; const val NONE = "none"; const val AUTO = "auto"; private const val AHEAD = 40f; private const val REST = 4 * 60_000L
         /** For the notification, which outlives screens. */
         @Volatile var current: Narrator? = null; private set
 

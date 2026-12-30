@@ -68,7 +68,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var memory by mutableStateOf(store.load()); private set
     private val tabNow = mutableStateOf(Tab.Library)
-    var tab: Tab get() = tabNow.value; set(v) { if (v != tabNow.value) Journal.note("Tab ${v.name}"); tabNow.value = v }
+    var tab: Tab get() = tabNow.value; set(v) { if (v != tabNow.value) { Journal.note("Tab ${v.name}"); Learn.note("use", "tab ${v.name}") }; tabNow.value = v }
     var detail by mutableStateOf<Book?>(null)
     var openAward by mutableStateOf<Int?>(null)
     var reading by mutableStateOf<Book?>(null); private set
@@ -201,7 +201,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun work(done: String, f: suspend () -> Unit) { if (working) return; working = true; viewModelScope.launch { message = try { f(); done } catch (e: CancellationException) { throw e } catch (e: ImportProblem) { e.message } catch (e: Exception) { Journal.trouble(done, e); "That did not work. Check that there is enough room, then try again." } finally { working = false } } }
     fun backUpTo(uri: Uri) = work("Backup saved.") { val m = memory; withContext(Dispatchers.IO) { (getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { backup.write(it, m) } } }
     private suspend fun become(get: () -> Memory) {
-        val now = memory; val m = withContext(Dispatchers.IO) { get() }; narrator.stop()
+        val now = memory; val m = withContext(Dispatchers.IO) { get() }; narrator.stop(true)
         reading = null; detail = null; saving?.cancel(); memory = m.copy(settings = m.settings.copy(folder = now.settings.folder), open = null); fonts.refresh(); withContext(Dispatchers.IO) { store.save(memory) }
     }
     fun restore(uri: Uri) = work("Everything is back.") { become { (getApplication<Application>().contentResolver.openInputStream(uri) ?: throw ImportProblem("That file could not be opened.")).use(backup::read) } }
@@ -367,7 +367,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun remove(b: Book) {
         Journal.note("Removed ${told(b)}")
-        if (narrator.book?.id == b.id) narrator.stop()
+        if (narrator.book?.id == b.id) narrator.stop(true) else narrator.letGo()
         change { it.copy(imported = it.imported.filter { x -> x.id != b.id }, recent = it.recent - b.id, position = it.position - b.id, progress = it.progress - b.id, marks = it.marks - b.id, covers = it.covers - b.id, sides = it.sides - b.id, homes = it.homes - b.id, found = it.found - b.id, highlights = it.highlights - b.id, tunes = it.tunes - b.id, tongues = it.tongues - b.id, heard = it.heard - b.id, within = it.within - b.id, facts = it.facts - b.id, strips = it.strips - b.id, order = it.order.mapValues { (_, l) -> l - b.id }) }
         detail = null
         viewModelScope.launch(Dispatchers.IO) { importer.delete(b); app.bookworm.reader.Shelved.forget(getApplication(), b); app.bookworm.voice.Print.forget(getApplication(), b) }
@@ -391,6 +391,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---- reading ----
     fun open(b: Book, from: Rect? = null, turned: Boolean = false) {
         cameFrom = from; Journal.note("Opened ${told(b)} at ${memory.position[b.id] ?: 0}"); cameTurned = turned && from != null; away = from != null && !turned; reading = b
+        // a book that has been listened to is likely to be listened to again
+        if (b.id in memory.heard) narrator.warm(b); Learn.note("use", "open", null, "kind" to b.format.name, "comic" to b.comic)
         change { it.copy(open = b.id) }; if (b.format == Format.PDF && b.id !in memory.strips) viewModelScope.launch { look(b) }
     }
     /** The book lies open and hides the shelves: now it can move to the front of the first one. */
@@ -401,6 +403,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun prepare(l: List<Pair<Book, app.bookworm.reader.PageStyle>>, wait: Long = 0) {
         ahead?.cancel(); ahead = viewModelScope.launch(Dispatchers.Default) { delay(wait); for ((b, s) in l) try { app.bookworm.reader.Pages.prepare(getApplication(), b, s) } catch (e: CancellationException) { throw e } catch (_: Exception) {} catch (_: OutOfMemoryError) {} }
     }
+
+    /** What the reader shares to make the app better, and whether they were asked. */
+    var shares by mutableStateOf(Learn.on to Learn.ai); private set
+    var asked by mutableStateOf(Learn.asked(getApplication())); private set
+    fun share(problems: Boolean, better: Boolean) { Learn.choose(getApplication(), problems, better); shares = Learn.on to Learn.ai; asked = true; Journal.note("Sharing problems $problems, what the AI set right $better") }
+    fun forgetShared() { viewModelScope.launch { val ok = withContext(Dispatchers.IO) { Learn.forget(getApplication()) }; message = if (ok) "Everything sent from this device is deleted." else "That needs the internet. Try again later." } }
 
     fun closeBook() { reading?.let { Journal.note("Closed ${told(it)} at ${memory.position[it.id] ?: 0}") }; reading = null; change { it.copy(open = null) }; checkAwards() }
 
@@ -464,6 +472,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun wire() {
         narrator.tongue = { memory.tongues[it.id] }; narrator.about = { b -> memory.facts[b.id]?.let { "${it.language} ${it.title} ${it.author}" }.orEmpty() }; narrator.tune = { memory.tunes[it.id] }; narrator.skips = { memory.skips[it.id].orEmpty() }
+        // what the reader has chosen is not changed again
+        narrator.turned = { b, right -> if (b.id !in memory.sides && b.rtl != right) { turnRound(b, right); if (reading?.id == b.id) reading = book(b.id); if (detail?.id == b.id) detail = book(b.id); message = if (right) "This one is read from right to left, so its pages turn that way now." else "This one is read from left to right, so its pages turn that way now." } }
         narrator.listener = object : Listener {
             override fun heard(book: Book, position: Int, within: Int, done: Float, letters: Int) {
                 val was = memory.heard[book.id]; change { it.copy(heard = it.heard + (book.id to position), within = it.within + (book.id to within)) }

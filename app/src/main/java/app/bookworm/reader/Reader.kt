@@ -110,11 +110,11 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     DisposableEffect(Unit) { onDispose { sound.release() } }
 
     LaunchedEffect(style, rtl, comic) {
-        turn = null; failed = null; drop()
+        turn = null; failed = null; drop(); val began = android.os.SystemClock.elapsedRealtime()
         val p = try { withContext(Dispatchers.Default) { Pages.make(context.applicationContext, book, style) } } catch (e: CancellationException) { throw e } catch (e: Exception) { app.bookworm.data.Journal.trouble("Opening «${book.title}» (${book.format})", e); failed = "This book's file could not be read. It may have been damaged or removed."; return@LaunchedEffect }
         val s = Shown(p); at = p.pageAt(place).let { if (two) it / 2 * 2 else it }
         p.highlights = lit; s.ready[at] = withContext(Dispatchers.Default) { p.draw(at).asImageBitmap() }
-        shown = s
+        shown = s; app.bookworm.data.Learn.speed("book.open", android.os.SystemClock.elapsedRealtime() - began, "kind" to book.format.name, "pages" to p.count)
         // keep the neighbours ready, nearest first, and let go of the rest
         try {
             snapshotFlow { at }.collectLatestPages { a ->
@@ -152,6 +152,8 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
 
     fun goTo(p: Int) { val to = if (two) p / 2 * 2 else p; if (to == at) return; if (model.stage) { finishNow(); settle(to, to == at + stepBy) } else if (to == at + stepBy) flip(true) else if (to == at - stepBy) flip(false) else { finishNow(); settle(to, false) } }
 
+    // a comic does not stay behind for long: when nobody has touched it for a while it goes back to the voice
+    LaunchedEffect(strayed, touched, tell.playing) { if (strayed && comic && telling && tell.playing) { delay(12_000); strayed = false } }
     // the book follows the voice, turning the page as the voice comes to the end of it
     LaunchedEffect(said, shown, tell.playing, strayed) {
         val s = said; val p = shown?.pages; if (s == null || p == null) { spoken = emptyList(); return@LaunchedEffect }

@@ -32,7 +32,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
-    override fun onStop() { super.onStop(); model.saveNow() }
+    override fun onStop() { super.onStop(); model.saveNow(); smooth() }
+
+    // how smooth the screens are: of all pictures, how many came late, for each place in the app
+    private val late = HashMap<String, IntArray>(); private var worst = 0L
+    private val watch = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ -> val ms = m.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1_000_000; val a = late.getOrPut(place) { IntArray(3) }; a[0]++; if (ms > 34) a[1]++; if (ms > 250) a[2]++; worst = maxOf(worst, ms) }
+    private val place get() = if (model.stage) "narrator" else if (model.reading != null) "reader" else model.tab.name
+    override fun onStart() { super.onStart(); if (app.bookworm.data.Learn.on) window.addOnFrameMetricsAvailableListener(watch, android.os.Handler(mainLooper)) }
+    private fun smooth() { try { window.removeOnFrameMetricsAvailableListener(watch) } catch (_: IllegalArgumentException) {}
+        for ((p, a) in late) if (a[0] > 120) app.bookworm.data.Learn.note("speed", "screen.$p", a[1] * 1000L / a[0], "frames" to a[0], "late" to a[1], "stuck" to a[2], "worst" to worst); late.clear(); worst = 0 }
 
     /** A book opened from the file manager or another app. */
     private fun take(i: Intent?) { if (i?.action == Intent.ACTION_VIEW) i.data?.let { uri: Uri -> model.import(listOf(uri)) } }

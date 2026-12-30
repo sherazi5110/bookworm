@@ -93,7 +93,7 @@ class ComicTest {
 
     @Test fun `each balloon gets its own voice`() {
         if (comics == null) return; val b = book(id = "voices"); val dir = Cast.home(app, b).apply { mkdirs() }
-        for (p in 0..3) File(dir, "comic-$p.json").writeText("""{"by":"eye3","rtl":false,"panels":[[0,0,1,1]],"bubbles":[{"text":"Later that night, page $p.","box":[0.1,0.05,0.4,0.1],"who":-1},{"text":"Who goes there?","box":[0.1,0.2,0.4,0.3],"who":0},{"text":"It is only me.","box":[0.1,0.5,0.4,0.6],"who":1}]}""")
+        for (p in 0..3) File(dir, "comic-$p.json").writeText("""{"by":"eye4","rtl":false,"panels":[[0,0,1,1]],"bubbles":[{"text":"Later that night, page $p.","box":[0.1,0.05,0.4,0.1],"who":-1},{"text":"Who goes there?","box":[0.1,0.2,0.4,0.3],"who":0},{"text":"It is only me.","box":[0.1,0.5,0.4,0.6],"who":1}]}""")
         Cast(dir).apply { roles += Role(0, "Ann", .05f, 1); roles += Role(1, "Tom", -.05f, 1); save() }
         val said = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>()); val scope = CoroutineScope(Dispatchers.Main); val voices = Voices(app, scope); for (k in PACKS.filter { it.id == "story" } + COMIC) for (p in k.parts) voices.file(k, p).let { f -> f.parentFile!!.mkdirs(); java.io.RandomAccessFile(f, "rw").use { it.setLength(p.bytes) } }; voices.look(); assertTrue(COMIC.id in voices.here)
         class Out : Outlet { @Volatile var n = 0L; override fun open(rate: Int) { n = 0 }; override fun write(b: ShortArray, from: Int, n: Int): Int { this.n += n; return n }; override val heard get() = n; override fun pause() {}; override fun play() {}; override fun empty() {}; override fun close() { n = 0 }; override fun pace(speed: Float, tone: Float) {} }

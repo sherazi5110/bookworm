@@ -13,3 +13,5 @@
 -dontwarn org.brotli.dec.**
 -dontwarn org.objectweb.asm.**
 -dontwarn org.slf4j.**
+# The code is open, so names stay as they are: a report of a crash can be read by anyone.
+-dontobfuscate

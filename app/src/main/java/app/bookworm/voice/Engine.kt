@@ -5,6 +5,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.k2fsa.sherpa.onnx.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -16,7 +17,7 @@ import kotlin.math.sqrt
 class Sound(val data: ShortArray, val rate: Int) { val seconds get() = data.size / rate.toFloat() }
 
 /** Makes speech from text. Slow; never called on the main thread. */
-interface Engine { suspend fun say(text: String, lang: String, voice: Voice): Sound; fun close() }
+interface Engine { suspend fun say(text: String, lang: String, voice: Voice): Sound; fun close(); /** Has [voice] ready before it is asked to speak. */ suspend fun warm(voice: Voice) {} }
 
 /** The voice that came with the device, for languages and devices that no pack suits. */
 const val DEVICE = "device"
@@ -31,6 +32,13 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
     private var steps = 8; private var pace = 0f
 
     private var nawa: Nawa? = null
+    /** Loading, speaking and letting go happen one at a time. */
+    private val one = kotlinx.coroutines.sync.Mutex()
+
+    override suspend fun warm(voice: Voice) {
+        if (voice.id == DEVICE || voice.id == FAR || context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) return; val pack = voices.pack(voice.pack)
+        one.withLock { if (pack.kind == Kind.Nawa) { if (nawa == null) { drop(); nawa = Nawa(voices.file(pack, pack.parts[0])) } } else load(pack, voice) }
+    }
 
     override suspend fun say(text: String, lang: String, voice: Voice): Sound {
         if (voice.id == DEVICE) return device(text, lang)
@@ -40,8 +48,12 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
                 catch (e: FarTrouble) { if (local == null) throw e; Far.rest = android.os.SystemClock.elapsedRealtime() + 60_000; Far.told?.invoke(e) }
             return say(text, lang, (local ?: throw FarTrouble("The voice on your computer is not set up. Do that in Settings, Integrations.")).slow(voice.pace))
         }
+        return one.withLock { made(text, lang, voice) }
+    }
+
+    private suspend fun made(text: String, lang: String, voice: Voice): Sound {
         val pack = voices.pack(voice.pack)
-        if (pack.kind == Kind.Nawa) { if (nawa == null) { close(); nawa = Nawa(voices.file(pack, pack.parts[0])) }; return nawa!!.say(text, voice.n, .92f * voice.pace) }
+        if (pack.kind == Kind.Nawa) { if (nawa == null) { drop(); nawa = Nawa(voices.file(pack, pack.parts[0])) }; return nawa!!.say(text, voice.n, .92f * voice.pace) }
         val t = load(pack, voice); val began = System.nanoTime()
         val a = when (pack.kind) {
             Kind.Story -> t.generateWithConfig(text, GenerationConfig(sid = voice.n, speed = .95f * voice.pace, numSteps = steps, silenceScale = .2f, extra = mapOf("lang" to lang)))
@@ -57,7 +69,7 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
 
     private fun load(pack: Pack, voice: Voice): OfflineTts {
         val british = pack.kind == Kind.Kokoro && voice.n in 20..27; val key = pack.id + if (british) "-gb" else ""
-        tts?.let { if (loaded == key) return it }; close()
+        tts?.let { if (loaded == key) return it }; drop()
         fun f(n: String) = voices.file(pack, pack.parts.first { it.name == n || it.name.endsWith("/$n") }).path
         val model = when (pack.kind) {
             Kind.Story -> OfflineTtsModelConfig(supertonic = OfflineTtsSupertonicModelConfig(durationPredictor = f("duration_predictor.int8.onnx"), textEncoder = f("text_encoder.int8.onnx"), vectorEstimator = f("vector_estimator.int8.onnx"), vocoder = f("vocoder.int8.onnx"), ttsJson = f("tts.json"), unicodeIndexer = f("unicode_indexer.bin"), voiceStyle = f("voice.bin")))
@@ -81,7 +93,8 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
         copy("voice/espeak-ng-data", to); done.createNewFile(); return to.path
     }
 
-    override fun close() { tts?.release(); tts = null; loaded = ""; nawa?.close(); nawa = null }
+    private fun drop() { tts?.release(); tts = null; loaded = ""; nawa?.close(); nawa = null }
+    override fun close() = kotlinx.coroutines.runBlocking { one.withLock { drop() } }
     fun shut() { close(); device?.shutdown(); device = null }
 
     // ---- the device's own voice, written to a file and read back so that everything after it works the same ----

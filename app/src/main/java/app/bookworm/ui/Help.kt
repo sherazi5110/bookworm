@@ -30,10 +30,23 @@ import app.bookworm.data.Report
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The two cards under Settings, Help. */
-internal fun helpSettings(model: AppModel): List<@Composable () -> Unit> = listOf({ Card("Report a problem") { ReportCard(model) } }, { Card("App log") { LogCard(model) } })
+internal const val ASK = "Bookworm can send its maker a note when something goes wrong or is slow, and words that your AI read better than the device did. Names of books, their text, pictures and your keys are never sent. You can change this at any time in Settings, Help."
+
+/** The cards under Settings, Help. */
+internal fun helpSettings(model: AppModel): List<@Composable () -> Unit> = listOfNotNull(if (app.bookworm.data.Learn.place(model.getApplication()).isEmpty()) null else { { Card("Help improve Bookworm") { ShareCard(model) } } }, { Card("Report a problem") { ReportCard(model) } }, { Card("App log") { LogCard(model) } })
 
 private fun copy(c: android.content.Context, t: String) = c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Bookworm", t))
+
+@Composable
+private fun ShareCard(model: AppModel) {
+    val (problems, better) = model.shares; var seen by remember { mutableStateOf<List<String>?>(null) }; var show by remember { mutableStateOf(false) }
+    Choice("Problems and speed", "Crashes, errors, how long the narrator took to start, slow screens, and which parts of the app are used", problems) { model.share(it, better) }
+    Choice("What my AI set right", "Only with your own AI key: single words the device misread, and how often it was wrong about who speaks or missed a balloon", better) { model.share(problems, it) }
+    Words("With it go the version of the app and of Android, the kind of device, and a number made by chance, so that notes from one device can be told apart. Never sent: names of books, their sentences or pictures, your keys, your name or your address. Notes are deleted after 180 days.", 15.sp, color = LocalLook.current.soft)
+    LaunchedEffect(show, model.shares) { seen = if (show) withContext(Dispatchers.IO) { app.bookworm.data.Learn.waiting() } else null }
+    if (problems || better) { Flat(if (show) "Hide it" else "See what is waiting to be sent") { show = !show }; if (show) seen?.let { l -> if (l.isEmpty()) Words("Nothing is waiting.", 16.sp) else Lines(l.asReversed(), "What is waiting") } }
+    Flat("Delete everything sent from this device") { model.forgetShared() }
+}
 
 @Composable
 private fun ReportCard(model: AppModel) {

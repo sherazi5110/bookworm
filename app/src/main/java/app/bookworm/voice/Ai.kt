@@ -26,7 +26,7 @@ enum class Maker(val label: String, val base: String, val where: String) {
 }
 
 /** Something the AI's company said no to, in words for the reader. [later] when it may work after a while. */
-class AiTrouble(message: String, val later: Boolean = false) : IOException(message)
+class AiTrouble(message: String, val later: Boolean = false, /** It is only busy: worth another try in a moment. */ val busy: Boolean = false) : IOException(message)
 
 /** Has an AI on the internet write down what stands on the picture of a page. */
 class Ai(val maker: Maker, private val key: String, val model: String, base: String = "") {
@@ -42,7 +42,7 @@ class Ai(val maker: Maker, private val key: String, val model: String, base: Str
             val code = c.responseCode; val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
             if (code !in 200..299) throw trouble(code, text)
             return try { JSONObject(text) } catch (_: Exception) { throw AiTrouble("That address did not answer like an AI does.") }
-        } catch (e: AiTrouble) { throw e } catch (_: java.net.SocketTimeoutException) { throw AiTrouble("${maker.name()} took too long to answer.", true) } catch (_: IOException) { throw AiTrouble("${maker.name()} cannot be reached. Is the internet on?", true) } finally { c.disconnect() }
+        } catch (e: AiTrouble) { throw e } catch (_: java.net.SocketTimeoutException) { throw AiTrouble("${maker.name()} took too long to answer.", true, true) } catch (_: IOException) { throw AiTrouble("${maker.name()} cannot be reached. Is the internet on?", true) } finally { c.disconnect() }
     }
 
     private fun Maker.name() = if (this == Maker.Other) "The AI" else label
@@ -52,7 +52,7 @@ class Ai(val maker: Maker, private val key: String, val model: String, base: Str
             code == 401 || code == 403 || "api key" in said.lowercase() || "api_key" in said.lowercase() -> AiTrouble("${maker.name()} did not accept the key.")
             code == 402 || code == 429 -> AiTrouble("${maker.name()} says the limit of your account is reached. Try again later, or look at your account there.", true)
             code == 404 -> AiTrouble("${maker.name()} does not know this model. Choose another one.")
-            code >= 500 -> AiTrouble("${maker.name()} has a problem at the moment.", true)
+            code >= 500 -> AiTrouble("${maker.name()} has a problem at the moment.", true, true)
             else -> AiTrouble("${maker.name()} said no" + if (said.isEmpty()) "." else ": $said")
         }
     }
@@ -73,8 +73,21 @@ class Ai(val maker: Maker, private val key: String, val model: String, base: Str
     /** The lines on a picture (a JPEG) of a page in [lang]; an empty line stands between paragraphs. */
     fun read(jpeg: ByteArray, lang: String): String = see(jpeg, ask(LANGUAGES_EN[lang]))
 
-    /** What it answers to [ask] about a picture. */
+    /** The model that stands in while the chosen one is overloaded, and until when. */
+    @Volatile private var spare: String? = null; @Volatile private var until = 0L
+    /** What it answers to [ask] about a picture. A busy model is asked again after a moment, and then one of its brothers. */
     fun see(jpeg: ByteArray, ask: String): String {
+        val now = android.os.SystemClock.elapsedRealtime(); spare?.takeIf { now < until }?.let { m -> try { return look(jpeg, ask, m) } catch (_: AiTrouble) { spare = null } }
+        for (wait in longArrayOf(900, 2600)) try { return look(jpeg, ask, model) } catch (e: AiTrouble) { if (!e.busy) throw e; pause(wait) }
+        val e = try { return look(jpeg, ask, model) } catch (e: AiTrouble) { if (!e.busy || maker == Maker.Other) throw e; e }
+        val other = try { brother(models()) } catch (_: AiTrouble) { null } ?: throw e
+        return look(jpeg, ask, other).also { spare = other; until = android.os.SystemClock.elapsedRealtime() + 10 * 60_000 }
+    }
+    private fun pause(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw AiTrouble("Stopped.", true) }
+    /** A model of the same kind as the one chosen, which costs no more than it: another edition of it. */
+    internal fun brother(l: List<String>): String? { val kind = listOf("flash-lite", "flash", "pro", "mini", "nano", "haiku", "sonnet", "opus", "gpt").firstOrNull { it in model } ?: return null; return l.firstOrNull { it != model && kind in it && ("lite" in it) == ("lite" in model) && !Regex("preview|exp|latest").containsMatchIn(it) } }
+
+    private fun look(jpeg: ByteArray, ask: String, model: String): String {
         val pic = Base64.encodeToString(jpeg, Base64.NO_WRAP)
         val said = when (maker) {
             Maker.Gemini -> call("models/$model:generateContent", JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", pic))).put(JSONObject().put("text", ask)))))).let { o ->
@@ -101,6 +114,8 @@ class Ai(val maker: Maker, private val key: String, val model: String, base: Str
         @Volatile var told: ((AiTrouble?) -> Unit)? = null
         /** After trouble, pages are read on the device alone for a while. */
         @Volatile var rest = 0L
+        /** Leaves it alone for a while: shortly if it was only busy, longer if the account has reached its limit. */
+        fun hold(e: AiTrouble) { rest = android.os.SystemClock.elapsedRealtime() + if (e.busy) 40_000 else 5 * 60_000 }
 
         // ---- what the AI says, laid over what the device saw ----
         /** Gives each word the AI read its place on the page, from the words the device found there. Null when the two have nothing to do with each other. */

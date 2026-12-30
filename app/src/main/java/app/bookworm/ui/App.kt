@@ -120,6 +120,8 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
             var hello by remember { mutableStateOf(!set.met) }; LaunchedEffect(set.met) { if (set.met) { delay(600); hello = false } else hello = true }
             if (hello) spot(!set.met, false) { Welcome(model, wide, W, H, top, bottom) }
 
+            Ask(set.met && !hello && !model.asked && reading == null, "Help improve Bookworm?", ASK, "Yes, help", full, "No, thanks", { model.share(false, false) }) { model.share(true, true) }
+
             // ---- short messages, and awards as they are won ----
             val won = model.won.firstOrNull(); val note = model.message
             LaunchedEffect(note) { if (note != null) { delay(4500); model.message = null } }

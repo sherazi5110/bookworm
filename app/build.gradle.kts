@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,9 +13,12 @@ android {
         applicationId = "app.bookworm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13
+        versionCode = 14
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
+        // Where notes about problems go, for readers who allow it: "learn.url" in local.properties. Without it the app never asks and sends nothing.
+        val own = Properties().apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) } }
+        resValue("string", "learn_url", own.getProperty("learn.url", "").trimEnd('/'))
     }
     // Our own key makes each new build install over the last one. It is not in the public project; without it, Android's debug key signs.
     signingConfigs {
@@ -33,7 +38,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     androidResources { noCompress += "bin" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; resValues = true }
     // the voice engine is large: packed inside the app file, unpacked when it is installed
     packaging { jniLibs.useLegacyPackaging = true }
     testOptions {

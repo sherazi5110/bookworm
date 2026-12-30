@@ -123,6 +123,24 @@ class VoiceTest {
         n.stop(); assertNull(n.book)
     }
 
+    @Test fun `a dead line to the speaker is opened again and the book goes on`() {
+        val said = java.util.Collections.synchronizedList(ArrayList<String>()); val f = File(app.cacheDir, "d.txt").apply { writeText("The first line is here. The second line is here. The third line is here.") }; val b = Book("b9", "Test", "", "Mine", 0, Format.TXT, 1, 100, 100, filePath = f.path); val scope = CoroutineScope(Dispatchers.Main)
+        val dead = object : Outlet { var opened = 0; var bad = 2; val t = Tape(); override fun open(rate: Int) { opened++; t.open(rate) }; override fun write(b: ShortArray, from: Int, n: Int): Int = if (said.size >= 2 && bad > 0) { bad--; -1 } else t.write(b, from, n); override val heard get() = t.heard; override fun pause() {}; override fun play() {}; override fun empty() { opened++; t.empty() }; override fun close() { t.close() }; override fun pace(speed: Float, tone: Float) {} }
+        var warmed = 0; val engine = object : Engine { override suspend fun say(text: String, lang: String, voice: Voice): Sound { said += text; return Sound(ShortArray(2000), 20000) }; override fun close() {}; override suspend fun warm(voice: Voice) { warmed++ } }
+        val n = Narrator(app, Voices(app, scope), scope, { Settings(voices = mapOf("en" to DEVICE), music = Narrator.NONE) }, engine, dead); var ended = false; val heard = ArrayList<String>()
+        n.listener = object : Listener { override fun heard(book: Book, position: Int, within: Int, done: Float, letters: Int) { heard += n.now!!.words.joinToString(" ") { it.text } }; override fun listened(book: Book, seconds: Int) {}; override fun ended(book: Book) { ended = true } }
+        n.start(b, 0); until("the end") { ended }; assertNull(n.problem); assertEquals(3, heard.distinct().size); assertEquals(0, dead.bad)
+        // the next time the voice is made ready while the book is only open
+        n.stop(); val was = warmed; n.warm(b); until("warm") { warmed > was }; n.start(b, 0); n.stop(); n.start(b, 0); ended = false; until("again") { ended }; assertNull(n.problem); n.stop()
+    }
+
+    @Test fun `no first line is left out, and a long first sentence begins early`() {
+        // the end of a sentence from the page before, and the sentence after it
+        val t = "of the boys went into the field to see if they could bag a few. I can make off across the corn fields before they see me."; val cut = t.indexOf("bag a few"); val l = Speech.cut(t, "en", skip = cut).filter { it.from >= cut }
+        assertEquals("nothing before the first word", cut, l[0].from); assertEquals(t.length, l.last().to); assertTrue(l[0].say.startsWith("bag a few"))
+        val long = "When the old captain had at last come home, he found the door of the house open and nobody in any of the rooms at all."; val whole = Speech.cut(long, "en"); val two = Speech.brief(whole, 0, long, "en"); assertEquals(1, whole.size); assertEquals(2, two.size); assertEquals("When the old captain had at last come home,", long.substring(two[0].from, two[0].to)); assertEquals(long.length, two[1].to)
+    }
+
     @Test fun `without a voice the narrator asks for one`() {
         val f = File(app.cacheDir, "u.txt").apply { writeText(Narrator.SAMPLES.getValue("ur").repeat(4)) }; val b = Book("b2", "Test", "", "Mine", 0, Format.TXT, 1, 100, 100, filePath = f.path); val scope = CoroutineScope(Dispatchers.Main)
         val n = Narrator(app, Voices(app, scope), scope, { Settings() }, object : Engine { override suspend fun say(text: String, lang: String, voice: Voice) = Sound(ShortArray(10), 100); override fun close() {} }, Tape()); n.start(b, 0); until("need") { n.need != null }; assertEquals(Need.AVoice("ur"), n.need); assertFalse(n.playing); n.stop()

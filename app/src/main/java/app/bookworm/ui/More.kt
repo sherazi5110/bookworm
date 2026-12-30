@@ -45,13 +45,13 @@ private fun Screen(title: String, wide: Boolean, top: Dp, onBack: (() -> Unit)?,
 
 /** A question on a sheet of glass, over everything else. */
 @Composable
-fun Ask(show: Boolean, title: String, text: String, yes: String, over: Backdrop, onNo: () -> Unit, onYes: () -> Unit) = CompositionLocalProvider(LocalBackdrop provides over) {
+fun Ask(show: Boolean, title: String, text: String, yes: String, over: Backdrop, no: String = "Cancel", onNo: () -> Unit, onYes: () -> Unit) = CompositionLocalProvider(LocalBackdrop provides over) {
     AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut()) {
         androidx.activity.compose.BackHandler(show, onNo)
         Box(Modifier.fillMaxSize().background(LocalLook.current.scrim.copy(alpha = .30f)).tap("Close", onNo), Alignment.Center) {
             Column(Modifier.animateEnterExit(scaleIn(spring(1f, 500f), .8f), scaleOut(targetScale = .95f)).padding(24.dp).widthIn(max = 400.dp).sheet(34.dp, LocalLook.current.panel, blur = 5.dp, depth = 46.dp).solid().padding(24.dp), Arrangement.spacedBy(12.dp)) {
                 Heading(title, 24.sp); Words(text, 17.sp)
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp)) { Flat("Cancel", Modifier.weight(1f).height(54.dp), radius = 27.dp, onClick = onNo); MainButton(yes, Modifier.weight(1f), onClick = onYes) }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp)) { Flat(no, Modifier.weight(1f).height(54.dp), radius = 27.dp, onClick = onNo); MainButton(yes, Modifier.weight(1f), onClick = onYes) }
             }
         }
     }
@@ -84,7 +84,7 @@ private fun Colours(name: String, all: List<Tint>, chosen: Int, wall: Color, lig
 }
 
 /** What is new, for the update card. */
-private val NEWS = listOf("The first version for everyone to test. Tell us how it is under Settings, Help", "More sounds: the call to prayer, reciting, prayers, sutras, bugles and bagpipes", "Settings, Help: a log of what the app does, and a report that goes straight to GitHub when something is wrong", "Scanned comics are read aloud on the full screen: the balloon being read is lit, tap for the player", "The narrator finds the order of the balloons by itself, gives each character a voice and keeps it; put it right under Who speaks", "Comics have sounds too: a painted BOOM is heard", "Over 200 sounds for stories: trains, planes, crowds, laughter, tears, fights, animals, church bells, monks, ghosts, magic, instruments and more. Hear them all, and turn off what you do not want, under Settings, Narrator", "Comics find their own section, title and issue", "A large voice model on your own computer, such as Qwen3-TTS, can read your books in a tone that suits them (Settings, Integrations)", "A section for comics and manga, which also opens CBR and CB7 files", "Read comics page by page, panel by panel or as one long strip, from either side", "Comics are read aloud: a narrator for the captions and other voices for the speakers. Change them under Who speaks", "English poems run on where their sentences do, and old words such as lov’d, heav’n and i’ th’ are said whole", "The library slides freely from side to side, without stopping at pages", "Go straight to any page of a book", "Zoom into PDF and picture pages with two fingers or two taps, and cut off their white edges", "Brightness, warm light, page and text colours, darker black, stronger letters, line spacing and margins", "English stories have sounds: rain, footsteps, doors, the sea", "The line being read is lit up in the book", "Subtitles no longer lose their words", "Scanned pages are read better, and an AI can read them with your own key (Settings, Integrations)", "A swipe from the edge of the screen goes back and no longer turns the page")
+private val NEWS = listOf("The narrator starts sooner, no longer stops half way, and leaves out no first lines", "Manga: read from the right, with different voices for the characters", "With your own AI key, comics get the right speakers, names, feelings and sounds", "You can help to improve Bookworm: Settings, Help. Nothing is shared unless you say yes", "The first version for everyone to test. Tell us how it is under Settings, Help", "More sounds: the call to prayer, reciting, prayers, sutras, bugles and bagpipes", "Settings, Help: a log of what the app does, and a report that goes straight to GitHub when something is wrong", "Scanned comics are read aloud on the full screen: the balloon being read is lit, tap for the player", "The narrator finds the order of the balloons by itself, gives each character a voice and keeps it; put it right under Who speaks", "Comics have sounds too: a painted BOOM is heard", "Over 200 sounds for stories: trains, planes, crowds, laughter, tears, fights, animals, church bells, monks, ghosts, magic, instruments and more. Hear them all, and turn off what you do not want, under Settings, Narrator", "Comics find their own section, title and issue", "A large voice model on your own computer, such as Qwen3-TTS, can read your books in a tone that suits them (Settings, Integrations)", "A section for comics and manga, which also opens CBR and CB7 files", "Read comics page by page, panel by panel or as one long strip, from either side", "Comics are read aloud: a narrator for the captions and other voices for the speakers. Change them under Who speaks", "English poems run on where their sentences do, and old words such as lov’d, heav’n and i’ th’ are said whole", "The library slides freely from side to side, without stopping at pages", "Go straight to any page of a book", "Zoom into PDF and picture pages with two fingers or two taps, and cut off their white edges", "Brightness, warm light, page and text colours, darker black, stronger letters, line spacing and margins", "English stories have sounds: rain, footsteps, doors, the sea", "The line being read is lit up in the book", "Subtitles no longer lose their words", "Scanned pages are read better, and an AI can read them with your own key (Settings, Integrations)", "A swipe from the edge of the screen goes back and no longer turns the page")
 
 /** Day or night, and the colour of buttons and titles. */
 @Composable
@@ -203,7 +203,7 @@ fun SettingsScreen(model: AppModel, wide: Boolean, top: Dp, bottom: Dp, room: Ba
                 body(Modifier.weight(1f))
             } else { Chips(pages.map { it.first }, at, Modifier.padding(bottom = 6.dp), padding = 18.dp) { turn(it) }; body(Modifier) }
         }
-        Ask(back != null || file != null, "Go back to this backup?", "Your places, highlights and history will become what they were then. Books added since stay in the app's storage but leave your shelves.", "Restore", page, { back = null; file = null }) { val d = back; val f = file; back = null; file = null; if (f != null) model.restore(f) else if (d != null) model.restore(d) }
+        Ask(back != null || file != null, "Go back to this backup?", "Your places, highlights and history will become what they were then. Books added since stay in the app's storage but leave your shelves.", "Restore", page, onNo = { back = null; file = null }) { val d = back; val f = file; back = null; file = null; if (f != null) model.restore(f) else if (d != null) model.restore(d) }
         CompositionLocalProvider(LocalBackdrop provides page) {
             AnimatedVisibility(credits, enter = fadeIn(), exit = fadeOut()) {
                 androidx.activity.compose.BackHandler(credits) { credits = false }; val context = androidx.compose.ui.platform.LocalContext.current; val text = remember { listOf("voice-licences.txt", "dictionary-licences.txt", "font-licences.txt").joinToString("\n\n") { f -> context.assets.open(f).use { String(it.readBytes()) } } }
@@ -271,6 +271,6 @@ fun HistoryScreen(model: AppModel, wide: Boolean, top: Dp, bottom: Dp, room: Bac
                 }
             }
         }
-        Ask(clear, "Clear your history?", "The list of what you read and the words you looked up will go. Your places, highlights and awards stay.", "Clear", page, { clear = false }) { clear = false; model.clearHistory() }
+        Ask(clear, "Clear your history?", "The list of what you read and the words you looked up will go. Your places, highlights and awards stay.", "Clear", page, onNo = { clear = false }) { clear = false; model.clearHistory() }
     }
 }

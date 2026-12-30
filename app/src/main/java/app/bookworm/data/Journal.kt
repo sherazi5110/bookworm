@@ -28,18 +28,18 @@ object Journal {
     private fun now(d: File) = File(d, "log.txt"); private fun old(d: File) = File(d, "log-before.txt"); private fun mark(d: File) = File(d, "crash.txt")
 
     fun open(c: Context) {
-        val d = File(c.filesDir, "log").apply { mkdirs() }; dir = d
-        crash = mark(d).takeIf { it.isFile }?.let { f -> try { f.readText().take(300).ifEmpty { null } } catch (_: java.io.IOException) { null }.also { f.delete() } }
+        val d = File(c.filesDir, "log").apply { mkdirs() }; dir = d; Learn.open(c)
+        crash = mark(d).takeIf { it.isFile }?.let { f -> try { f.readText().take(300).ifEmpty { null } } catch (_: java.io.IOException) { null }.also { f.delete() } }; if (crash != null) Learn.soon()
         if (!watched) { watched = true; val next = Thread.getDefaultUncaughtExceptionHandler()
-            Thread.setDefaultUncaughtExceptionHandler { t, e -> try { dir?.let { x -> put(x, line("CRASH", "in ${t.name}\n${trace(e, 40)}")); mark(x).writeText(first(e)) } } catch (_: Throwable) {}; next?.uncaughtException(t, e) } }
+            Thread.setDefaultUncaughtExceptionHandler { t, e -> try { dir?.let { x -> val l = "in ${t.name}\n${trace(e, 40)}"; put(x, line("CRASH", l)); Learn.crash(l); mark(x).writeText(first(e)) } } catch (_: Throwable) {}; next?.uncaughtException(t, e) } }
         note("Bookworm ${version(c)} starts, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}")
         if (Build.VERSION.SDK_INT >= 30) pen.execute { try { ends(c) } catch (_: Exception) {} }
     }
 
     fun note(what: String) = write("", what)
     /** Something went wrong, though the app goes on. */
-    fun trouble(where: String, e: Throwable) = write("PROBLEM", "$where\n${trace(e, 14)}")
-    fun trouble(what: String) = write("PROBLEM", what)
+    fun trouble(where: String, e: Throwable) = trouble("$where\n${trace(e, 14)}")
+    fun trouble(what: String) { write("PROBLEM", what); Learn.trouble(what) }
 
     private fun write(kind: String, what: String) { val d = dir ?: return; val l = line(kind, what); try { pen.execute { try { put(d, l) } catch (_: java.io.IOException) {} } } catch (_: java.util.concurrent.RejectedExecutionException) {} }
     private fun line(kind: String, what: String) = "${LocalDateTime.now().format(STAMP)} ${if (kind.isEmpty()) "" else "$kind "}${what.trim().take(6000).replace("\n", "\n    ")}\n"
@@ -70,7 +70,7 @@ object Journal {
         }
     }
 
-    fun version(c: Context): String = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty() } catch (_: Exception) { "" }
+    fun version(c: Context): String = try { c.packageManager.getPackageInfo(c.packageName, 0).let { "${it.versionName.orEmpty()} (${it.longVersionCode})" } } catch (_: Exception) { "" }
     private fun first(e: Throwable): String { var r = e; while (r.cause != null && r.cause !== r) r = r.cause!!; return "${r.javaClass.simpleName} at ${r.stackTrace.firstOrNull { it.className.startsWith("app.bookworm") } ?: r.stackTrace.firstOrNull() ?: "an unknown place"}" }
     private fun trace(e: Throwable, most: Int): String { val b = StringBuilder(); var x: Throwable? = e; var n = 0
         while (x != null && n++ < 4) { b.append(if (n > 1) "caused by " else "").append(x.javaClass.name).append(x.message?.let { ": " + it.lineSequence().first().take(200) }.orEmpty()).append('\n'); x.stackTrace.take(most).forEach { b.append("  at ").append(it).append('\n') }; x = x.cause?.takeIf { it !== x } }

@@ -46,5 +46,7 @@
             </intent-filter>
         </activity>
         <service android:name=".voice.ListenService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- sends notes about problems, if the reader has said yes -->
+        <service android:name=".data.LearnJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>
