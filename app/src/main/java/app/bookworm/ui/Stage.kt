@@ -135,7 +135,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     val chips: @Composable (Modifier) -> Unit = { m ->
         val l = leaves; val marks = model.memory.marks[book.id].orEmpty(); val here = l?.let { it.pages.positionOf(it.at) to if (it.at + 2 < it.pages.count) it.pages.positionOf(it.at + 2) else Int.MAX_VALUE }; val on = here?.let { (a, b) -> marks.firstOrNull { it in a until b } }
         Row(m.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Pill("Voice", Icons.speak) { open = "Voice" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Sounds", Icons.bell) { open = "Sounds" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
+            Pill("Voice", Icons.speak) { open = "Voice" }; if (book.format == Format.CBZ) Pill("Who speaks", Icons.captions) { open = "Who speaks" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Sounds", Icons.bell) { open = "Sounds" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
             Pill(if (set.pace == 1f) "Speed" else "${String.format(java.util.Locale.US, "%.2f", set.pace).trimEnd('0').trimEnd('.')}×", Icons.speed) { open = "Speed" }; Pill(n.sleep?.let { if (it < 0) "Chapter" else "${((it - android.os.SystemClock.elapsedRealtime()) / 60_000f).roundToInt().coerceAtLeast(1)} min" } ?: "Timer", Icons.clock, n.sleep != null) { open = "Timer" }
             Pill(if (on != null) "Marked" else "Bookmark", Icons.mark, on != null) { model.mark(book, on ?: now?.let { if (it.page >= 0) it.page else it.from } ?: here?.first ?: 0) }
         }

@@ -13,6 +13,11 @@ READING PICTURES AND PDF
 Tesseract OCR and its letter files, Apache License 2.0, through Tesseract4Android. Leptonica, BSD 2-clause licence. PdfBox-Android, Apache License 2.0.
 Letters for Urdu, Persian and Arabic: pg-ocr by loay on Hugging Face, Apache License 2.0, run with ONNX Runtime by Microsoft (MIT licence).
 
+READING COMICS
+Balloons are found by comic-text-and-bubble-detector by ogkalu, and read by comic-ocr by TareHimself; both Apache License 2.0. Heads are found by anime_head_detection by deepghs, MIT licence. Faces are told apart by TinyCLIP, Copyright (c) Microsoft Corporation, MIT licence. Some of these were turned into another file format and made smaller for Bookworm.
+CB7 files: Apache Commons Compress, Copyright 2002-2025 The Apache Software Foundation, Apache License 2.0, and XZ for Java by the Tukaani project, 0BSD licence. CBR files: Junrar, UnRar licence. It is based on the UnRAR sources by Alexander Roshal, which may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop a RAR (WinRAR) compatible archiver or to re-create the RAR compression algorithm, which is proprietary.
+Common English words, used to mend unsure letters: SCOWL. Copyright 2000-2011 by Kevin Atkinson. Permission to use, copy, modify, distribute and sell these word lists, the associated scripts, the output created from the scripts, and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice appears in all copies and that both that copyright notice and this permission notice appear in supporting documentation. Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is provided "as is" without express or implied warranty. It draws on WordNet by Princeton University, whose licence stands with the dictionary.
+
 MUSIC
 Composed for Bookworm and played with the FluidR3 GM sound font by Frank Wen (MIT licence).
 The music to download comes from FreePD.com and is dedicated to the public domain (CC0). Each piece and its maker are listed in Settings, Narrator, More music.

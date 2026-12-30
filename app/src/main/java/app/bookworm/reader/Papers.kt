@@ -68,15 +68,20 @@ private fun Drops(title: String, colours: List<Pair<String, Int>>, now: Int, own
 
 /** How the open book looks: its light, its paper, its letters, and how near it is held. */
 @Composable
-internal fun ColumnScope.LookPanel(model: AppModel, drawn: Boolean, pdf: Boolean, glass: Loupe, wide: () -> Float?, onBack: () -> Unit) {
+internal fun ColumnScope.LookPanel(model: AppModel, comic: app.bookworm.data.Book?, drawn: Boolean, pdf: Boolean, glass: Loupe, wide: () -> Float?, onBack: () -> Unit) {
     val s = model.memory.settings; val scope = rememberCoroutineScope(); val look = LocalLook.current; val mid = Offset(glass.size.width / 2, 0f); fun percent(v: Float) = "${(v * 100).roundToInt()}%"
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Heading(if (drawn) "Zoom, light and colours" else "Letters, light and colours", 19.sp, Modifier.weight(1f)); Flat("Done", onClick = onBack) }
-    if (drawn) {
+    if (comic != null) {
+        Words("Show the comic", 17.sp, weight = FontWeight.SemiBold); Chips(listOf("Pages", "Panels", "Long strip"), s.comic) { i -> glass.reset(); model.settings { it.copy(comic = i) } }
+        Words(listOf("Turn the pages like a book.", "Each drawing fills the screen. Tap the right side for the next one, the left side to go back.", "Scroll down from page to page, as webtoons are read.")[s.comic], 15.sp, color = look.soft)
+        Choice("Right to left", "For Japanese manga: pages, panels and balloons", comic.rtl) { on -> model.openFrom(comic, on) }
+    }
+    if (drawn && s.comic == 0 || drawn && comic == null) {
         Slide("Zoom", glass.zoom, 1f..Loupe.MOST, 50, ::percent) { glass.near(it) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Flat("Whole page", Modifier.weight(1f), pad = 4.dp, main = glass.zoom < 1.04f) { scope.launch { glass.to(1f, mid) } }; Flat("Fill the width", Modifier.weight(1f), pad = 4.dp) { wide()?.let { w -> scope.launch { glass.to(w, mid) } } } }
         Words("Or use two fingers on the page, or tap it twice. Then move it with one finger.", 15.sp, color = look.soft)
         if (pdf) Choice("Cut off the white edges", "The print fills the page", s.trim) { on -> model.settings { it.copy(trim = on) } }
-    } else {
+    } else if (!drawn) {
         Slide("Text size", (if (s.points > 0) s.points else intArrayOf(18, 20, 23, 27)[s.textSize]).toFloat(), 12f..48f, 36, { "${it.roundToInt()}" }) { v -> model.settings { it.copy(points = v.roundToInt()) } }
         Slide("Space between lines", s.lead, .8f..1.8f, 20, ::percent) { v -> model.settings { it.copy(lead = v) } }
         Slide("Side margins", s.margin, .2f..3f, 28, ::percent) { v -> model.settings { it.copy(margin = v) } }

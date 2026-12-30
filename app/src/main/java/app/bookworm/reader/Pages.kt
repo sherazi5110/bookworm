@@ -247,12 +247,12 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
 
 /** Pages that are drawn, not typeset: their words are found by [app.bookworm.voice.Print]. */
 abstract class DrawnPages(context: Context, book: Book, style: PageStyle) : Pages(context, book, style) {
-    private val print = app.bookworm.voice.Print(context, book); private val areas = java.util.concurrent.ConcurrentHashMap<Int, RectF>()
+    private val print = app.bookworm.voice.Print(context, book); protected val areas = java.util.concurrent.ConcurrentHashMap<Int, RectF>()
     /** How many times nearer the print has to come to fill the screen from side to side. */
     fun wide(page: Int, two: Boolean): Float? { val l = (page..if (two) page + 1 else page).mapNotNull { areas[it] }; val w = l.sumOf { min(it.width(), style.width.toFloat()).toDouble() }.toFloat(); return if (w <= 0) null else (style.width * (if (two) 2 else 1) / w).coerceIn(1f, 6f) }
     /** Remembers where a page's picture was put. */
     protected fun put(page: Int, r: RectF) { areas[page] = r }
-    private fun full(page: Int, r: RectF): RectF? = areas[page]?.let { a -> RectF(a.left + r.left * a.width(), a.top + r.top * a.height(), a.left + r.right * a.width(), a.top + r.bottom * a.height()) }
+    protected fun full(page: Int, r: RectF): RectF? = areas[page]?.let { a -> RectF(a.left + r.left * a.width(), a.top + r.top * a.height(), a.left + r.right * a.width(), a.top + r.bottom * a.height()) }
     override fun learn(page: Int) { if (page in 0 until count) try { print.words(page, null) } catch (_: Exception) {} }
     override fun textOf(page: Int) = print.known(page)?.text.orEmpty()
     override fun wordAt(page: Int, x: Float, y: Float): Pick? { val a = areas[page] ?: return null; val w = print.known(page) ?: return null; val (from, to, r) = w.at((x - a.left) / a.width(), (y - a.top) / a.height()) ?: return null; return full(page, r)?.let { Pick(page, w.text.substring(from, to).trim { c -> !c.isLetterOrDigit() }, listOf(it), spot = from) }?.takeIf { it.text.isNotEmpty() } }
@@ -335,6 +335,31 @@ class ComicPages(context: Context, book: Book, style: PageStyle) : DrawnPages(co
         val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = (1 / (fit * k)).toInt().coerceAtLeast(1) }) ?: return
         val x = edge(page, w); val y = (style.height - h) / 2
         put(page, RectF(x, y, x + w, y + h)); c.drawBitmap(b, null, RectF(x, y, x + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG).apply { if (dark) colorFilter = LightingColorFilter(0xD0D0D0, 0) else blendMode = BlendMode.MULTIPLY }); b.recycle()
+    }
+    // ---- its panels and balloons ----
+    private val cuts = java.util.concurrent.ConcurrentHashMap<Int, List<RectF>>(); private val balloons = java.util.concurrent.ConcurrentHashMap<Int, List<app.bookworm.voice.Bubble>>()
+    private fun bytes(page: Int): ByteArray? = try { zip.getInputStream(zip.getEntry(names[page])).use { it.readBytes() } } catch (_: IllegalStateException) { null } catch (_: java.io.IOException) { null }
+    /** Where the panels of a page are on the screen, in the order they are read; empty until the page has been drawn. Slow. */
+    fun panels(page: Int): List<RectF> {
+        val l = cuts.getOrPut(page) { val b = bytes(page) ?: return emptyList(); val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(b, 0, b.size, o); if (o.outWidth <= 0) return emptyList()
+            val m = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = (o.outWidth / 600).coerceAtLeast(1) }) ?: return emptyList(); app.bookworm.voice.Panels.order(app.bookworm.voice.Panels.find(m), book.rtl) { it }.also { m.recycle() } }
+        return l.mapNotNull { full(page, it) }
+    }
+    private fun said(page: Int) = balloons[page] ?: app.bookworm.voice.ComicTale.known(context, book, page)?.also { balloons[page] = it }.orEmpty()
+    override fun learn(page: Int) { if (page in 0 until count) said(page) }
+    override fun textOf(page: Int) = app.bookworm.voice.ComicTale.join(said(page))
+    /** A balloon is picked whole. */
+    override fun wordAt(page: Int, x: Float, y: Float): Pick? { if (page !in 0 until count) return null; var at = 0; for (b in said(page)) { val r = full(page, b.box) ?: return null; if (r.contains(x, y)) return Pick(page, b.text, listOf(r), spot = at); at += b.text.length + 1 }; return null }
+
+    /** How tall a page is for its width. */
+    fun shape(page: Int): Float = try { val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; zip.getInputStream(zip.getEntry(names[page])).use { BitmapFactory.decodeStream(it, null, o) }; if (o.outWidth > 0) o.outHeight / o.outWidth.toFloat() else 1.4f } catch (_: Exception) { 1.4f }
+    /** The part of a page between two heights, about [width] wide. */
+    fun piece(page: Int, from: Float, to: Float, width: Int): Bitmap? {
+        val b = bytes(page) ?: return null; val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(b, 0, b.size, o); if (o.outWidth <= 0) return null
+        val r = Rect(0, (from * o.outHeight).roundToInt(), o.outWidth, (to * o.outHeight).roundToInt().coerceAtLeast(1)); val less = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((o.outWidth / width).coerceAtLeast(1)) }
+        if (from == 0f && to == 1f) return BitmapFactory.decodeByteArray(b, 0, b.size, less)
+        try { @Suppress("DEPRECATION") val d = BitmapRegionDecoder.newInstance(b, 0, b.size, false); if (d != null) { val x = d.decodeRegion(r, less); d.recycle(); if (x != null) return x } } catch (_: java.io.IOException) {} catch (_: RuntimeException) {}
+        val all = BitmapFactory.decodeByteArray(b, 0, b.size, less) ?: return null; val y = (from * all.height).toInt(); return Bitmap.createBitmap(all, 0, y, all.width, ((to * all.height).toInt() - y).coerceIn(1, all.height - y)).also { if (it !== all) all.recycle() }
     }
     override fun close() { super.close(); zip.close() }
 }

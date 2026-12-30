@@ -71,8 +71,11 @@ class Ai(val maker: Maker, private val key: String, val model: String, base: Str
     }
 
     /** The lines on a picture (a JPEG) of a page in [lang]; an empty line stands between paragraphs. */
-    fun read(jpeg: ByteArray, lang: String): String {
-        val pic = Base64.encodeToString(jpeg, Base64.NO_WRAP); val ask = ask(LANGUAGES_EN[lang])
+    fun read(jpeg: ByteArray, lang: String): String = see(jpeg, ask(LANGUAGES_EN[lang]))
+
+    /** What it answers to [ask] about a picture. */
+    fun see(jpeg: ByteArray, ask: String): String {
+        val pic = Base64.encodeToString(jpeg, Base64.NO_WRAP)
         val said = when (maker) {
             Maker.Gemini -> call("models/$model:generateContent", JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", pic))).put(JSONObject().put("text", ask)))))).let { o ->
                 val c = o.optJSONArray("candidates")?.optJSONObject(0); if (c?.optString("finishReason") == "MAX_TOKENS") throw AiTrouble("The page was too long for this model."); (c?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()).list().filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") } }

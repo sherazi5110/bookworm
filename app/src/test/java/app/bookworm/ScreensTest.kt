@@ -1,6 +1,7 @@
 package app.bookworm
 
 import android.graphics.Bitmap
+import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -50,6 +51,8 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneCarryTest : Walk() { @Test fun carried() = carried("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletCarryTest : Walk() { @Test fun carried() = carried("tablet") }
 
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneComicTest : Walk() { @Test fun comics() = comics("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletComicTest : Walk() { @Test fun comics() = comics("tablet") }
 abstract class Walk {
     // the drawing library looks up its classes once, and has to do it from this thread
     init { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4)) }
@@ -230,6 +233,38 @@ abstract class Walk {
         rule.onRoot().performTouchInput { doubleClick(center) }; settle(); val c = page(); rule.onRoot().performTouchInput { val m = center; down(0, m - Offset(60f, 0f)); down(1, m + Offset(60f, 0f)); for (i in 1..10) { updatePointerTo(0, m - Offset(60f + i * 12, 0f)); updatePointerTo(1, m + Offset(60f + i * 12, 0f)); move() }; up(0); up(1) }; settle(); Thread.sleep(400); settle(); shot("$p-look-pinched"); assertEquals(c, page())
         middle(); rule.mainClock.advanceTimeBy(600); settle(); press("Zoom, light and colours"); press("Whole page"); press("Cut off the white edges"); settle(); Thread.sleep(300); settle(); assertTrue(model.memory.settings.trim); shot("$p-look-trim"); press("Fill the width"); settle(); model.settings { it.copy(darkPages = true, strong = .6f, inkDark = 0xFFE5B06A.toInt()) }; settle(); Thread.sleep(400); settle(); shot("$p-look-pdf-dark")
         model.closeBook(); settle()
+    }
+
+    /** A comic: page by page, panel by panel and as one strip, from both sides, and who speaks in it. */
+    protected fun comics(p: String) {
+        val ctx = model.getApplication<android.app.Application>(); val f = File(rule.activity.filesDir, "comic.cbz"); val shades = intArrayOf(0xFFE8B04A.toInt(), 0xFF6FA8C9.toInt(), 0xFFB5574B.toInt(), 0xFF7DA36B.toInt())
+        val panels = listOf(RectF(.04f, .03f, .48f, .32f), RectF(.52f, .03f, .96f, .32f), RectF(.04f, .35f, .96f, .64f), RectF(.04f, .67f, .96f, .97f))
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z -> for (n in 0..4) { val b = Bitmap.createBitmap(800, 1200, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(b); c.drawColor(-1); val q = android.graphics.Paint(1)
+            panels.forEachIndexed { i, r -> q.color = shades[(i + n) % 4]; val x = r.left * 800; val y = r.top * 1200; c.drawRect(x, y, r.right * 800, r.bottom * 1200, q); q.color = 0xFF33261E.toInt(); c.drawCircle(x + 130, y + 240, 46f, q); c.drawCircle(r.right * 800 - 110, y + 250, 42f, q); q.color = -1; c.drawOval(x + 24, y + 24, x + 300, y + 120, q); q.color = 0xFF111111.toInt(); q.textSize = 30f; c.drawText("PAGE ${n + 1} PANEL ${i + 1}", x + 48, y + 82, q) }
+            z.putNextEntry(java.util.zip.ZipEntry("p$n.png")); b.compress(Bitmap.CompressFormat.PNG, 100, z); z.closeEntry() } }
+        val b = Book("comic", "Four Panels", "Nobody", "Comics", 0xFF335577.toInt(), app.bookworm.data.Format.CBZ, 5, 130, 200, filePath = f.path); val dir = app.bookworm.voice.Cast.home(ctx, b).apply { mkdirs() }
+        for (n in 0..4) File(dir, "comic-$n.json").writeText(org.json.JSONObject().put("by", "eye").put("rtl", false).put("panels", org.json.JSONArray(panels.map { org.json.JSONArray(listOf(it.left, it.top, it.right, it.bottom).map { v -> v.toDouble() }) })).put("bubbles", org.json.JSONArray(panels.mapIndexed { i, r -> org.json.JSONObject().put("text", "Page ${n + 1}, panel ${i + 1}, somebody talks.").put("box", org.json.JSONArray(listOf(r.left + .03, r.top + .02, r.left + .375, r.top + .1))).put("who", listOf(app.bookworm.voice.NARRATOR, 0, 1, app.bookworm.voice.UNSEEN)[i]) })).toString())
+        app.bookworm.voice.Cast(dir).apply { roles += app.bookworm.voice.Role(0, "", .05f, 6); roles += app.bookworm.voice.Role(1, "Tom", -.05f, 4); save(); for ((i, r) in roles.withIndex()) Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).let { m -> m.eraseColor(shades[i]); face(r.id).outputStream().use { m.compress(Bitmap.CompressFormat.JPEG, 90, it) } } }
+        val m = model; val packs = app.bookworm.voice.PACKS.filter { it.id == "story" } + app.bookworm.voice.COMIC; for (k in packs) for (q in k.parts) m.voices.file(k, q).let { t -> t.parentFile!!.mkdirs(); java.io.RandomAccessFile(t, "rw").use { it.setLength(q.bytes) } }; m.voices.look()
+        val story = app.bookworm.voice.VOICES.first { it.pack == "story" && !it.woman }; val n = voice(); m.settings { it.copy(voices = mapOf("en" to story.id)) }; m.fill(m.books.take(12) + b); settle()
+        assertEquals("Comics", m.books.first { it.id == "comic" }.genre); rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Comics and manga")); settle(); shot("$p-comic-shelf")
+        fun page() = rule.onAllNodes(SemanticsMatcher("page") { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.any { it.startsWith("Page ") && " of " in it } == true })[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first().substringBefore('.')
+        fun press(t: String) { rule.onAllNodesWithContentDescription(t).onLast().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        fun tapAt(x: Float) { rule.onRoot().performTouchInput { click(Offset(width * x, height * .5f)) }; settle(); rule.mainClock.advanceTimeBy(600); settle(); Thread.sleep(200); settle() }
+        fun ready() { settle(); rule.mainClock.advanceTimeBy(600); settle(); Thread.sleep(500); settle(); Thread.sleep(300); settle() }
+        m.openAt(b, 0); ready(); shot("$p-comic-pages"); val first = page()
+        // ---- panel by panel ----
+        rule.onRoot().performTouchInput { click(center) }; ready(); press("Zoom, light and colours"); shot("$p-comic-look"); rule.onAllNodesWithText("Panels").onLast().performClick(); settle(); assertEquals(1, m.memory.settings.comic); press("Done"); ready(); rule.onRoot().performTouchInput { click(center) }; ready(); shot("$p-comic-panel1")
+        val onScreen = if (p == "tablet") 8 else 4; for (i in 2..onScreen) { tapAt(.92f); assertEquals("panel $i is on the same page", first, page()); if (i <= 3) shot("$p-comic-panel$i") }; tapAt(.92f); ready(); assertNotEquals("after the last panel the page turns", first, page()); shot("$p-comic-panel-next"); tapAt(.08f); ready(); assertEquals("and back", first, page()); shot("$p-comic-panel-back")
+        // ---- read aloud: the panel goes along with the voice ----
+        n.start(b, 0); wait("it speaks") { n.now != null }; ready(); assertNull("nothing is missing", n.need); shot("$p-comic-told"); m.stage = true; ready(); shot("$p-comic-stage")
+        rule.onNodeWithContentDescription("Who speaks").performScrollTo(); press("Who speaks"); ready(); shot("$p-comic-who"); val had = n.cast!!.voice(1, n.voice!!, n.company()).first; val other = n.company().first { it.id != had.id && it.id != n.voice!!.id }
+        press("Tom, read by ${had.name}"); shot("$p-comic-who-open"); press(other.name); ready(); assertEquals(other.id, n.cast!!.voice(1, n.voice!!, n.company()).first.id); rule.onAllNodesWithContentDescription("Tom, read by ${other.name}").onLast().assertExists(); press("Close"); m.stage = false; n.stop(); ready()
+        // ---- one long strip ----
+        m.settings { it.copy(comic = 2) }; ready(); shot("$p-comic-strip"); val strip = rule.onNodeWithContentDescription("All pages, one under another"); val was = m.memory.position["comic"]; strip.performTouchInput { swipe(Offset(width * .5f, height * .85f), Offset(width * .5f, height * .1f), 250) }; ready(); strip.performTouchInput { swipe(Offset(width * .5f, height * .85f), Offset(width * .5f, height * .1f), 250) }; ready(); shot("$p-comic-strip-on"); assertNotEquals("the place is kept", was, m.memory.position["comic"]); println("AWARD $p strip: $was to ${m.memory.position["comic"]}")
+        // ---- from the other side ----
+        m.settings { it.copy(comic = 1) }; m.openFrom(m.books.first { it.id == "comic" }, true); m.openAt(m.books.first { it.id == "comic" }, 0); ready(); ready(); shot("$p-comic-manga"); val here = page(); tapAt(.08f); assertEquals("left is on, to the next panel", here, page()); shot("$p-comic-manga2")
+        m.closeBook(); settle(); for (k in packs) for (q in k.parts) m.voices.file(k, q).delete()
     }
 
     /** The narrator's screen on a phone held sideways, with its subtitle settings. */

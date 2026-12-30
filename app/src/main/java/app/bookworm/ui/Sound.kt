@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -135,6 +136,7 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
     val n = model.narrator; val look = LocalLook.current
     when (name) {
         "Voice" -> { val lang = n.lang; val mine = VOICES.filter { lang in it.langs && model.voices.has(it) }; mine.forEach { VoiceRow(model, it, lang) }; if (mine.isEmpty()) VoiceRow(model, DEVICE_VOICE, lang); VoiceLevel(model); Tongue(model, book); Words("More voices are in Settings, Narrator.", 15.sp, color = look.soft) }
+        "Who speaks" -> Speakers(model)
         "Speed" -> { PaceSlide(model); FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { listOf(.75f to "Slow", 1f to "Natural", 1.25f to "Quick", 1.5f to "Fast").forEach { (v, t) -> Flat(t, main = model.memory.settings.pace == v) { model.settings { it.copy(pace = v) }; n.paced() } } }; RestSlide(model) }
         "Music" -> { MusicPicker(model, book); MusicLevel(model); Words("Whole albums to download are in Settings, Narrator.", 15.sp, color = look.soft) }
         "Sounds" -> SceneChoices(model, n.lang)
@@ -146,6 +148,25 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
             Flat("End of chapter", main = t == Narrator.CHAPTER) { n.sleep = Narrator.CHAPTER }; if (t != null) Flat("Off") { n.sleep = null }
         }
     }
+}
+
+/** Everyone who has spoken so far in a comic, each with a voice that can be changed. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Speakers(model: AppModel) {
+    val n = model.narrator; val look = LocalLook.current; val cast = n.cast ?: return; val met = n.met; val there = remember(met, n.voice) { n.company() }; val v = n.voice ?: return; var open by remember { mutableStateOf<Int?>(null) }
+    Words("Captions are read by ${v.name}. Tap someone to give them another voice.", 16.sp)
+    val roles = remember(met) { cast.roles.sortedByDescending { it.n } }; if (roles.isEmpty()) Words("Nobody has spoken yet. They appear here as the comic is read.", 15.sp, color = look.soft)
+    (roles.map { it.id } + UNSEEN).forEachIndexed { i, id -> key(id) {
+        val r = roles.getOrNull(i); val name = r?.name?.ifEmpty { null } ?: if (r == null) "Someone out of the picture" else "Speaker ${id + 1}"; val now = remember(met, v, id) { cast.voice(id, v, there) }
+        val face by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, met) { if (value == null && r != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(cast.face(id).path)?.asImageBitmap() } }
+        Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(22.dp)).tap("$name, read by ${now.first.name}") { open = if (open == id) null else id }.padding(horizontal = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(look.chip), Alignment.Center) { face?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) } ?: Icon(Icons.speak, color = look.soft) }
+            Column(Modifier.weight(1f)) { Words(name, 17.sp, weight = FontWeight.SemiBold); Words("${now.first.name}, ${now.first.note.replaceFirstChar { it.lowercase() }}", 15.sp, color = look.soft) }
+            Words(if (open == id) "Done" else "Change", 15.sp, weight = FontWeight.SemiBold, color = look.bar1)
+        }
+        if (open == id) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { there.forEach { w -> Flat(w.name, main = w.id == now.first.id) { n.give(id, w.id) } }; if (cast.chosen(id) != null) Flat("Let Bookworm choose") { n.give(id, null) } }
+    } }
 }
 
 /** What the narrator leaves unread, in every book. */
@@ -186,6 +207,7 @@ private val PARTS = listOf("Page", "Voice", "Music", "Speed", "Skip", "Timer")
 /** The reader's controls while a book is being read aloud: all there is to press, on one sheet. [page] is what they show otherwise. */
 @Composable
 fun ListenPanel(model: AppModel, book: Book, onStage: () -> Unit, page: @Composable () -> Unit) {
+    val parts = if (book.format == app.bookworm.data.Format.CBZ) PARTS.take(2) + "Who speaks" + PARTS.drop(2) else PARTS
     val n = model.narrator; val look = LocalLook.current; var part by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
@@ -195,8 +217,8 @@ fun ListenPanel(model: AppModel, book: Book, onStage: () -> Unit, page: @Composa
             RoundButton(Icons.following, "On a sentence", onGlass = false, fill = true) { n.skip(1) }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Flat("Narrator’s screen", Modifier.weight(1f), Icons.unfold, main = true, radius = 24.dp, onClick = onStage); Flat("Stop", icon = Icons.close, radius = 24.dp) { n.stop() } }
-        Chips(PARTS, part) { part = it }
-        if (part == 0) page() else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ListenPart(model, book, PARTS[part]) }
+        Chips(parts, part) { part = it }
+        if (part == 0) page() else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ListenPart(model, book, parts[part]) }
     }
 }
 
@@ -218,9 +240,10 @@ fun NeedCard(model: AppModel, room: Dp, onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(LocalLook.current.scrim.copy(alpha = .30f)).tap("Close", onClose).padding(14.dp), Alignment.Center) {
             last?.let { w ->
                 Column(Modifier.animateEnterExit(scaleIn(spring(1f, 500f), .9f), scaleOut(targetScale = .96f)).widthIn(max = 520.dp).fillMaxWidth().heightIn(max = room - 28.dp).sheet(34.dp, LocalLook.current.panel, blur = 6.dp, depth = 46.dp).solid().verticalScroll(rememberScrollState()).padding(22.dp), Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Heading(when (w) { is Need.AVoice -> "Choose a narrator"; is Need.Letters -> "These pages are pictures"; is Need.Tongue -> "What language is this book in?" }, 24.sp, Modifier.weight(1f)); RoundButton(Icons.close, "Close", Modifier.clip(CircleShape).background(LocalLook.current.chip), onGlass = false, onClick = onClose) }
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Heading(when (w) { is Need.AVoice -> "Choose a narrator"; is Need.Letters -> "These pages are pictures"; is Need.Comics -> "Reading comics aloud"; is Need.Tongue -> "What language is this book in?" }, 24.sp, Modifier.weight(1f)); RoundButton(Icons.close, "Close", Modifier.clip(CircleShape).background(LocalLook.current.chip), onGlass = false, onClick = onClose) }
                     if (w is Need.Tongue) { Words("Its pages are pictures, and neither the title nor the file name says. Bookworm asks once and remembers.", 16.sp); n.book?.let { b -> FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { LANGUAGES.forEach { (k, name) -> Flat(name) { model.speaks(b, k) } } } } }
                     else if (w is Need.AVoice) { Words("This book is in ${LANGUAGES[w.lang]}. A voice is downloaded once and then works without the internet. Reading starts when it has arrived.", 16.sp); VoicePicker(model, w.lang) }
+                    else if (w is Need.Comics) { Words("Bookworm has to learn how to read comics first: to find the balloons, to read hand lettering, and to tell who is speaking. It is downloaded once and then works without the internet.", 16.sp); PackRow(model, COMIC); model.voices.problem?.let { Words(it, 15.sp, weight = FontWeight.SemiBold) } }
                     else { val p = LETTERS.firstOrNull { w.lang in it.langs } ?: LETTERS[0]; Words("To read them aloud, Bookworm has to learn the letters of ${LANGUAGES[w.lang] ?: "this language"} first. It is downloaded once and then works without the internet.", 16.sp); PackRow(model, p); model.voices.problem?.let { Words(it, 15.sp, weight = FontWeight.SemiBold) } }
                     if (w !is Need.Tongue) n.book?.let { b -> Tongue(model, b) }
                 }
@@ -294,9 +317,15 @@ fun narratorSettings(model: AppModel, lang: String, onLang: (String) -> Unit): L
     {
         Card("How it reads") {
             PaceSlide(model); RestSlide(model); VoiceLevel(model)
-            Choice("Recite poems", "Unhurried, with a silence after each verse", model.memory.settings.recite) { on -> model.settings { it.copy(recite = on) }; if (model.narrator.need == null) model.narrator.changed() }
+            Choice("Recite poems", "Unhurried, line by line. English verse runs on where its sentences do. Emma and George suit old English best", model.memory.settings.recite) { on -> model.settings { it.copy(recite = on) }; if (model.narrator.need == null) model.narrator.changed() }
             Choice("Turn the pages", "The book follows the voice", model.memory.settings.follow) { on -> model.settings { it.copy(follow = on) } }
             Choice("Light up the line", "In the book, so you see where the voice is", model.memory.settings.lit) { on -> model.settings { it.copy(lit = on) } }
+        }
+    },
+    {
+        Card("Comics and manga") {
+            Words("Captions are read by your narrator, and everyone in the pictures speaks with a voice of their own. It reads English, Spanish, Japanese, Chinese and Korean balloons itself; for other languages it also needs their letters, below.", 16.sp); PackRow(model, COMIC)
+            Words("It can mistake one person for another. Put that right with Who speaks, on the narrator’s screen. With an AI key, in Integrations, the AI says who is who.", 15.sp, color = LocalLook.current.soft)
         }
     },
     { Card("What it leaves out") { Unread(model, model.narrator.book); Words("To skip pages or chapters of one book, tap Skip on the narrator’s screen.", 15.sp, color = LocalLook.current.soft) } },

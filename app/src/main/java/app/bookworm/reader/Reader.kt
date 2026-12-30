@@ -89,6 +89,8 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     // printed pages can be brought nearer; a page keeps its size when the next one comes
     val glass = remember(book.id) { Loupe() }; var asking by remember { mutableStateOf(false) }; var part by remember { mutableStateOf("") }; LaunchedEffect(controls) { if (!controls) { delay(200); part = "" } }
     fun drawn() = shown?.pages is DrawnPages
+    // a comic can be read panel by panel, or as one long strip
+    val comic = book.format == app.bookworm.data.Format.CBZ; val guided = comic && set.comic == 1; val long = comic && set.comic == 2; var cells by remember { mutableStateOf<List<Pair<Int, Rect>>>(emptyList()) }; var cell by remember { mutableIntStateOf(0) }; var backwards by remember { mutableStateOf(false) }
     LaunchedEffect(W, H) { glass.size = Size(W.toFloat(), H.toFloat()); glass.reset() }
     val lights = model.memory.highlights[book.id].orEmpty(); val lit by rememberUpdatedState(lights)
     // the voice: what it is saying, where that stands, and whether the reader has turned away from it
@@ -105,7 +107,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     LaunchedEffect(Unit) { launch(Dispatchers.Default) { sound.prepare() } }
     DisposableEffect(Unit) { onDispose { sound.release() } }
 
-    LaunchedEffect(style) {
+    LaunchedEffect(style, rtl) {
         turn = null; failed = null; drop()
         val p = try { withContext(Dispatchers.Default) { Pages.make(context.applicationContext, book, style) } } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = "This book's file could not be read. It may have been damaged or removed."; return@LaunchedEffect }
         val s = Shown(p); at = p.pageAt(place).let { if (two) it / 2 * 2 else it }
@@ -129,7 +131,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     fun settle(p: Int, turned: Boolean) {
         val pages = shown?.pages ?: return
         val read = if (turned && p > at) p - at else 0
-        if (p != at) { drop(); glass.top(rtl) }; at = p; place = pages.positionOf(p)
+        if (p != at) { drop(); backwards = p < at; if (guided) cells = emptyList() else glass.top(rtl) }; at = p; place = pages.positionOf(p)
         model.turnedTo(book, place, (last(p) + 1f) / pages.count, read)
     }
     val stepBy = if (two) 2 else 1
@@ -137,6 +139,14 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     fun finishNow() { turn?.let { t -> turn = null; if (t.lands) settle(t.to, true); sound.hush() } }
     fun start(forward: Boolean, y: Float): Turn? { finishNow(); if (!can(forward)) return null; return Turn(forward, pw.toFloat(), H.toFloat(), y, at, if (forward) at + stepBy else at - stepBy).also { turn = it } }
     fun flip(forward: Boolean, y: Float = H * .8f) { touched = android.os.SystemClock.elapsedRealtime(); start(forward, y)?.speed = Offset(0f, if (y > H / 2) -H * .9f else H * .9f) }
+
+    /** On to the next panel, and from the last one to the next page. */
+    fun step(forward: Boolean, y: Float = H * .8f) { touched = android.os.SystemClock.elapsedRealtime(); val to = cell + if (forward) 1 else -1; if (guided && to in cells.indices) { cell = to; if (alone()) strayed = true } else if (can(forward)) { if (guided) { cells = emptyList(); glass.reset() }; flip(forward, y) } }
+    LaunchedEffect(shown, at, guided, rtl) {
+        val p = shown?.pages as? ComicPages; if (!guided || p == null) { if (cells.isNotEmpty()) { cells = emptyList(); glass.to(1f, Offset.Zero) }; return@LaunchedEffect }
+        val l = withContext(Dispatchers.Default) { (at..last(at)).flatMap { i -> val dx = if (two && (i > at) != rtl) (W - pw).toFloat() else 0f; p.panels(i).map { i to Rect(it.left + dx, it.top, it.right + dx, it.bottom) } } }; cell = if (backwards) (l.size - 1).coerceAtLeast(0) else 0; cells = l
+    }
+    LaunchedEffect(cells, cell, open.value >= 1f) { if (open.value >= 1f && turn == null) cells.getOrNull(cell)?.let { glass.frame(it.second) } }
 
     fun goTo(p: Int) { val to = if (two) p / 2 * 2 else p; if (to == at) return; if (model.stage) { finishNow(); settle(to, to == at + stepBy) } else if (to == at + stepBy) flip(true) else if (to == at - stepBy) flip(false) else { finishNow(); settle(to, false) } }
 
@@ -159,7 +169,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
             sharp = withContext(Dispatchers.Default) { (at..last(at)).mapNotNull { i -> val x = if (two && i > at) (W - pw).toFloat() else 0f; val q = android.graphics.RectF(view).apply { offset(-x, 0f) }; if (!q.intersect(0f, 0f, pw.toFloat(), H.toFloat())) null else Sharp(i, Rect(q.left, q.top, q.right, q.bottom), p.draw(i, q, z).asImageBitmap()) } }
         }
     }
-    LaunchedEffect(lineNow, spoken) { if (glass.zoom > 1.04f && !strayed) spoken.getOrNull(lineNow)?.let { (page, r) -> if (page in at..last(at)) { val dx = if (two && (page > at) != rtl) (W - pw).toFloat() else 0f; glass.show(Rect(r.left + dx, r.top, r.right + dx, r.bottom)) } } }
+    LaunchedEffect(lineNow, spoken, cells) { if (guided && !strayed) { spoken.getOrNull(lineNow)?.let { (page, r) -> val dx = if (two && (page > at) != rtl) (W - pw).toFloat() else 0f; val c = Offset(r.centerX() + dx, r.centerY()); cells.indexOfFirst { it.first == page && it.second.contains(c) }.takeIf { it >= 0 }?.let { cell = it } }; return@LaunchedEffect }; if (glass.zoom > 1.04f && !strayed) spoken.getOrNull(lineNow)?.let { (page, r) -> if (page in at..last(at)) { val dx = if (two && (page > at) != rtl) (W - pw).toFloat() else 0f; glass.show(Rect(r.left + dx, r.top, r.right + dx, r.bottom)) } } }
 
     // the paper moves
     LaunchedEffect(turn) {
@@ -199,8 +209,8 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
         Box(Modifier.fillMaxSize().backdrop(backdrop).semantics {
             val p = shown?.pages
             if (p != null) { contentDescription = "Page ${at + 1} of ${p.count}. " + (at..last(at)).joinToString(" ") { p.textOf(it) }
-                customActions = listOf(CustomAccessibilityAction("Next page") { flip(true); true }, CustomAccessibilityAction("Previous page") { flip(false); true }, CustomAccessibilityAction("Reading controls") { controls = true; true }) }
-        }.pointerInput(two, W, H, rtl, edges) {
+                customActions = listOf(CustomAccessibilityAction("Next page") { step(true); true }, CustomAccessibilityAction("Previous page") { step(false); true }, CustomAccessibilityAction("Reading controls") { controls = true; true }) }
+        }.pointerInput(two, W, H, rtl, edges, guided) {
             val slop = viewConfiguration.touchSlop
             fun seen(p: Offset) = glass.under(p).let { if (rtl) Offset(W - it.x, it.y) else it }
             awaitEachGesture {
@@ -232,6 +242,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                     word?.let { w -> pick = if ((spot - began).getDistance() > slop) pages.stretch(w, local(spot.x), spot.y) else w; c.consume() }
                     if (word != null) { if (!c.pressed) break; continue }
                     v.addPointerInputChange(c); last0 = c.position; end = spot; val d = spot - began
+                    if (guided && cells.size > 1) { if ((c.position - down.position).getDistance() > slop) { moved = true; controls = false }; c.consume(); if (!c.pressed) break; continue }
                     if (glass.zoom > 1.04f) {  // nearer than the screen is wide: a finger moves the page about
                         if (!moved && (c.position - down.position).getDistance() > slop) { moved = true; brink = glass.brink(c.position.x - down.position.x); glass.held = true; controls = false; strayed = strayed || alone() }
                         if (moved) { glass.move(c.position - c.previousPosition); c.consume() }; if (!c.pressed) break; continue
@@ -249,6 +260,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                     if (!c.pressed) break
                 }
                 if (word != null) { picking = false; return@awaitEachGesture }
+                if (guided && cells.size > 1 && moved) { val far = last0.x - down.position.x; if (!taken && !rim && abs(far) > 36 * density && abs(far) > abs(last0.y - down.position.y)) step((far < 0) != rtl); return@awaitEachGesture }
                 if (glass.zoom > 1.04f && moved) {
                     glass.held = false; val q = v.calculateVelocity(); val far = last0.x - down.position.x
                     // already at its side when the finger came down: a push on turns the page
@@ -260,7 +272,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                 else if (taken || rim && moved) Unit else if (!moved && !waiting && turn == null) Unit else if (!moved) { pages.highlightAt(here.first, local(end.x), end.y)?.let { pick = it; picking = false; return@awaitEachGesture }; val z = (if (rtl) W - down.position.x else down.position.x) / W
                     // twice on a printed page: nearer, and back
                     if (pages is DrawnPages && (z in .28f.. .72f || glass.zoom > 1.04f)) { val again = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }; if (again != null) { while (true) { val e = awaitPointerEvent(); e.changes.forEach { it.consume() }; if (e.changes.none { it.pressed }) break }; scope.launch { glass.jump(again.position) }; return@awaitEachGesture } }
-                    when { controls -> controls = false; aloud() -> controls = true; z > .72f -> flip(true, end.y); z < .28f -> flip(false, end.y); else -> controls = true } }
+                    when { controls -> controls = false; aloud() -> controls = true; z > .72f -> step(true, end.y); z < .28f -> step(false, end.y); else -> controls = true } }
             }
         }) {
           Box(Modifier.fillMaxSize().graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = glass.zoom; scaleY = glass.zoom; translationX = glass.pan.x; translationY = glass.pan.y }) {
@@ -278,6 +290,8 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
             }
             // the sentence being read aloud, and brighter the line of it that is being said
             if (set.lit && telling && turn == null && swing >= 1f) { val c = LocalLook.current.bar1; Canvas(Modifier.fillMaxSize()) { spoken.forEachIndexed { i, (page, r) -> if (page in at..last(at)) translate(if (two && (page > at) != rtl) size.width - pw else 0f, 0f) { drawRoundRect(c.copy(alpha = (if (set.darkPages) .15f else .10f) + if (i == lineNow) .20f else 0f), Offset(r.left, r.top), Size(r.width(), r.height()), CornerRadius(6.dp.toPx())) } } } }
+            // only one panel is meant: the others step back
+            if (guided && k >= 1f && turn == null) cells.getOrNull(cell)?.second?.takeIf { it.width < W * .96f || it.height < H * .96f }?.let { r -> Canvas(Modifier.fillMaxSize()) { val veil = Color.Black.copy(alpha = .62f); drawRect(veil, size = Size(size.width, r.top)); drawRect(veil, Offset(0f, r.bottom), Size(size.width, size.height - r.bottom)); drawRect(veil, Offset(0f, r.top), Size(r.left, r.height)); drawRect(veil, Offset(r.right, r.top), Size(size.width - r.right, r.height)) } }
             // the chosen words, with a soft blue light over them
             pick?.let { w -> val c = LocalLook.current.bar1; Canvas(Modifier.fillMaxSize()) { translate(if (two && (w.page > at) != rtl) size.width - pw else 0f, 0f) { w.rects.forEach { r -> drawRoundRect(c.copy(alpha = if (set.darkPages) .42f else .26f), Offset(r.left, r.top), Size(r.width(), r.height()), CornerRadius(5.dp.toPx())); drawRoundRect(c.copy(alpha = .55f), Offset(r.left, r.top), Size(r.width(), r.height()), CornerRadius(5.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) } } } }
             if (k < 1f) {
@@ -302,6 +316,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
             }
           }
         }
+        if (long && k >= 1f) (shown?.pages as? ComicPages)?.let { p -> Box(Modifier.fillMaxSize().background(tone).backdrop(backdrop)) { Strip(p, at, width, height, if (telling && set.lit) said?.boxes.orEmpty() else emptyList(), set.follow && !strayed, set.darkPages, { i -> finishNow(); if (alone()) strayed = true; val to = if (two) i / 2 * 2 else i; settle(to, to == at + stepBy) }) { controls = !controls; touched = android.os.SystemClock.elapsedRealtime() } } }
         // the light of the lamp by which the book is read
         if (set.warm > 0f) Canvas(Modifier.fillMaxSize()) { drawRect(lerp(Color.White, Color(0xFFFFC68A), set.warm), alpha = swing, blendMode = BlendMode.Multiply) }
         val dusk = Papers.dusk(set.glow); if (dusk > 0f) Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black, alpha = dusk * swing) }
@@ -335,7 +350,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
             }
             AnimatedVisibility(controls && failed == null, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
                 Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = bottom + 14.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = (if (part == "Look") (height - top - bottom) * .5f else height - top - bottom - 92.dp).coerceAtLeast(200.dp)).sheet(30.dp, LocalLook.current.panel, blur = 9.dp, depth = 40.dp).pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } }.solid().verticalScroll(key(part) { rememberScrollState() }).padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.spacedBy(6.dp)) {
-                    if (part == "Look") { LookPanel(model, shown?.pages is DrawnPages, book.format == app.bookworm.data.Format.PDF, glass, { shown?.pages?.let { p -> (p as? DrawnPages)?.wide(at, two) } }) { part = "" }; return@Column }
+                    if (part == "Look") { LookPanel(model, book.takeIf { comic }, shown?.pages is DrawnPages, book.format == app.bookworm.data.Format.PDF, glass, { shown?.pages?.let { p -> (p as? DrawnPages)?.wide(at, two) } }) { part = "" }; return@Column }
                     shown?.pages?.let { p ->
                         PageSlider(at, p.count, rtl) { n -> finishNow(); settle(if (two) n / 2 * 2 else n, false) }
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {

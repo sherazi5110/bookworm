@@ -6,7 +6,8 @@ A book reader for Android phones and tablets: a glass library with solid books, 
 - Natural voices on the device, in 28 languages, downloaded when wanted
 - A narrator's screen with subtitles, and music behind the voice
 - Tap a word in the open book to hear it from there; page numbers, running titles and front pages are left out if you like
-- Poems are recited line by line
+- Poems are recited; English verse runs on where its sentences do, and old words are said whole
+- Comics and manga (CBZ, CBR, CB7) as pages, panel by panel or as one strip, read aloud with a voice for each speaker
 - English stories have sounds: what happens in a sentence is heard as it is read
 - Zoom, brightness, page and text colours, and a jump to any page
 - Books are sorted into sections by their details, title and first pages

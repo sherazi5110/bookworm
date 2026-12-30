@@ -108,7 +108,7 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
                 }
             }
 
-            if (reading != null) key(reading.id) { DisposableEffect(Unit) { onDispose { covered = false } }; Reader(model, reading, W, H, WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(), 0.dp, pageBack) { covered = it } }
+            if (reading != null) key(reading.id) { DisposableEffect(Unit) { onDispose { covered = false } }; Reader(model, reading.copy(rtl = model.memory.sides[reading.id] ?: reading.rtl), W, H, WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(), 0.dp, pageBack) { covered = it } }
 
             // ---- the narrator's own screen ----
             val air = rememberBackdrop(); val teller = model.narrator; val staged = model.stage && teller.book != null; var act by remember { mutableStateOf(teller.book) }; if (staged) act = teller.book

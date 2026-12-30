@@ -1,6 +1,7 @@
 package app.bookworm
 
 import androidx.compose.runtime.mutableIntStateOf
+import app.bookworm.voice.COMIC
 import app.bookworm.voice.Ai
 import app.bookworm.voice.AiTrouble
 import app.bookworm.voice.Keys
@@ -37,12 +38,12 @@ enum class Tab { Library, Awards, Add, Settings }
 class Section(val key: String, val name: String, val note: String, val books: List<Book>, val things: List<Thing>)
 
 /** The sections a book can stand in. All but the first and last count towards the genre awards. */
-val SHELVES = linkedMapOf("Mine" to "My books") + listOf("Novels", "Adventure", "Fantasy", "Mystery", "Ideas", "Poetry", "History", "Science", "Biography", "Children’s", "Plays", "Art").associateWith { it } + ("Eastern" to "Arabic, Urdu and Persian")
+val SHELVES = linkedMapOf("Mine" to "My books") + listOf("Novels", "Adventure", "Fantasy", "Mystery", "Ideas", "Poetry", "History", "Science", "Biography", "Children’s", "Plays", "Art").associateWith { it } + ("Comics" to "Comics and manga") + ("Eastern" to "Arabic, Urdu and Persian")
 
 /** What stands on each shelf to begin with, and how far along it. */
 private val STANDING = mapOf(
     "Continue" to listOf("alarm" to 1f, "lamp" to 1f), "Mine" to listOf("tulips" to .4f, "lantern" to .75f, "bonsai" to 1f, "candles" to 1f), "Awards" to listOf("brass" to .5f, "fern" to 1f),
-    "Eastern" to listOf("diya" to .5f, "amphora" to 1f), "Ideas" to listOf("mantel" to .5f, "snake" to 1f), "Mystery" to listOf("hourglass" to .4f, "candle" to 1f),
+    "Eastern" to listOf("diya" to .5f, "amphora" to 1f), "Ideas" to listOf("mantel" to .5f, "snake" to 1f), "Mystery" to listOf("hourglass" to .4f, "candle" to 1f), "Comics" to listOf("mug" to .5f, "globe" to 1f),
 )
 /** What else can stand about, in the order in which it is dealt out. */
 private val POOL = listOf("peony", "globe", "vase", "pot", "cactus", "lamp", "ginger", "rubber", "succulent", "urn", "stones", "snake", "bowl", "candle", "amphora", "fern", "hourglass", "mug", "bonsai", "brass", "mantel", "tulips", "diya", "lantern", "alarm", "candles")
@@ -79,13 +80,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Awards just won, shown one after the other. */
     var won by mutableStateOf<List<Award>>(emptyList())
 
-    val books: List<Book> get() = memory.imported.map { b -> val f = memory.facts[b.id]; b.copy(title = f?.title?.ifEmpty { null } ?: b.title, author = f?.author?.ifEmpty { null } ?: b.author, style = memory.covers[b.id], rtl = memory.sides[b.id] ?: b.rtl, genre = memory.homes[b.id] ?: memory.found[b.id]?.ifEmpty { null } ?: "Mine") }
+    val books: List<Book> get() = memory.imported.map { b -> val f = memory.facts[b.id]; b.copy(title = f?.title?.ifEmpty { null } ?: b.title, author = f?.author?.ifEmpty { null } ?: b.author, style = memory.covers[b.id], rtl = memory.sides[b.id] ?: b.rtl, genre = memory.homes[b.id] ?: memory.found[b.id]?.ifEmpty { null } ?: if (b.format == Format.CBZ) "Comics" else "Mine") }
     val fonts = Fonts(app)
     /** The book whose cover is being changed. */
     var editing by mutableStateOf<Book?>(null)
     fun dress(b: Book, s: CoverStyle?) = change { it.copy(covers = if (s == null || s == CoverStyle()) it.covers - b.id else it.covers + (b.id to s)) }
     /** Turns a book round, so that it opens from the other side. */
-    fun openFrom(b: Book, right: Boolean) = change { it.copy(sides = it.sides + (b.id to right)) }
+    fun openFrom(b: Book, right: Boolean) { if (narrator.book?.id == b.id) narrator.stop(); turnRound(b, right) }
+    private fun turnRound(b: Book, right: Boolean) = change { it.copy(sides = it.sides + (b.id to right)) }
     suspend fun addFont(uri: Uri): app.bookworm.ui.CoverFont? = try { withContext(Dispatchers.IO) { fonts.add(uri) } } catch (e: IllegalArgumentException) { message = e.message; null }
     /** Copies a picture into the app, small enough for a cover. */
     suspend fun addPicture(uri: Uri): String? = withContext(Dispatchers.IO) { importer.picture(uri) }.also { if (it == null) message = "That picture could not be opened." }
@@ -418,7 +420,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     @androidx.annotation.VisibleForTesting fun lend(n: Narrator) { narrator.stop(); narrator = n; wire() }
 
     init {
-        wire(); voices.arrived = { p -> val n = narrator.need; if (n != null && n.lang in p.langs) carryOn() }
+        wire(); voices.arrived = { p -> val n = narrator.need; if (n != null && (if (n is Need.Comics) p.id == COMIC.id else n.lang in p.langs)) carryOn() }
     }
 
     private fun wire() {

@@ -183,7 +183,8 @@ class Print(private val context: Context, private val book: Book) : Closeable {
     private fun grey(b: Bitmap): FloatArray { val w = b.width; val h = b.height; val row = IntArray(w); val g = FloatArray(w * h); for (y in 0 until h) { b.getPixels(row, 0, w, 0, y, w, 1); for (x in 0 until w) { val c = row[x]; g[y * w + x] = .299f * (c shr 16 and 255) + .587f * (c shr 8 and 255) + .114f * (c and 255) } }; return g }
 
     /** The page, large enough to read small print from. */
-    private fun picture(page: Int, long: Int = 2400): Bitmap? {
+    internal fun picture(page: Int, long: Int = 2400): Bitmap? {
+        open()
         pdf?.let { d -> d.openPage(page).use { p -> val k = long.toFloat() / maxOf(p.width, p.height); val b = Bitmap.createBitmap((p.width * k).roundToInt().coerceAtLeast(1), (p.height * k).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); return b } }
         val z = zip ?: return null; val bytes = z.getInputStream(z.getEntry(names[page])).use { it.readBytes() }; val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o); if (o.outWidth <= 0) return null
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = (maxOf(o.outWidth, o.outHeight) / long).coerceAtLeast(1); inPreferredConfig = Bitmap.Config.ARGB_8888 })

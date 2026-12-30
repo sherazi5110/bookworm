@@ -125,7 +125,7 @@ fun AddScreen(model: AppModel, wide: Boolean, width: Dp, top: Dp, bottom: Dp) {
             item("file", { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().sheet(32.dp).padding(22.dp), Arrangement.spacedBy(10.dp)) {
                     Heading("From this device", 22.sp)
-                    Words("PDF, EPUB, Kindle (MOBI, AZW3), FB2, Word (DOCX), ODT, RTF, HTML, Markdown, text and comics (CBZ). The book's size and thickness come from the file.", 16.sp)
+                    Words("PDF, EPUB, Kindle (MOBI, AZW3), FB2, Word (DOCX), ODT, RTF, HTML, Markdown, text and comics (CBZ, CBR, CB7). The book's size and thickness come from the file.", 16.sp)
                     MainButton(if (model.importing) "Adding…" else "Choose files", icon = Icons.file) { if (!model.importing) choose() }
                 }
             }

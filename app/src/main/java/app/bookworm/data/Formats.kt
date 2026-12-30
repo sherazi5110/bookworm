@@ -16,6 +16,23 @@ class Found(val title: String, val author: String, val chapters: List<Chapter>, 
 object Formats {
     private const val MOST = 200_000_000L
 
+    /** A comic in a RAR or 7Z file, packed again as the ZIP the rest of the app reads. False if [file] is neither. */
+    fun repack(file: File, head: ByteArray, to: File, page: (String) -> Boolean = ::picture): Boolean {
+        val rar = String(head.copyOf(4), Charsets.ISO_8859_1) == "Rar!"; val seven = head.size > 5 && head[0] == '7'.code.toByte() && head[1] == 'z'.code.toByte() && head[2] == 0xBC.toByte() && head[3] == 0xAF.toByte(); if (!rar && !seven) return false
+        var n = 0; var all = 0L; val names = HashSet<String>()
+        java.util.zip.ZipOutputStream(to.outputStream().buffered()).use { z -> z.setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+            fun want(name: String) = page(name) || name.substringAfterLast('/').equals("ComicInfo.xml", true)
+            fun put(name: String, write: (java.io.OutputStream) -> Unit) { if (!names.add(name)) return; z.putNextEntry(java.util.zip.ZipEntry(name)); var one = 0L
+                write(object : java.io.OutputStream() { override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1); override fun write(b: ByteArray, o: Int, l: Int) { one += l; all += l; if (one > MOST || all > 20 * MOST) throw ImportProblem("That comic is too big to open."); z.write(b, o, l) } }); z.closeEntry(); if (page(name)) n++ }
+            try {
+                if (rar) com.github.junrar.Archive(file).use { a -> if (a.isEncrypted) throw ImportProblem("That comic is locked with a password."); for (h in a.fileHeaders) { val name = h.fileName.replace('\\', '/'); if (h.isDirectory || !want(name)) continue; if (h.isEncrypted) throw ImportProblem("That comic is locked with a password."); put(name) { a.extractFile(h, it) } } }
+                // Android 16 has an older copy of this inside, which may be the one that answers: only what both know is used
+                else @Suppress("DEPRECATION") org.apache.commons.compress.archivers.sevenz.SevenZFile(file).use { a -> while (true) { val e = a.nextEntry ?: break; val name = e.name.orEmpty().replace('\\', '/'); if (e.isDirectory || !want(name)) continue; put(name) { o -> val b = ByteArray(1 shl 16); while (true) { val r = a.read(b); if (r < 0) break; o.write(b, 0, r) } } } }
+            } catch (e: ImportProblem) { throw e } catch (_: org.apache.commons.compress.PasswordRequiredException) { throw ImportProblem("That comic is locked with a password.") } catch (_: Exception) { throw ImportProblem("That comic is damaged or not finished downloading.") }
+        }
+        if (n == 0) throw ImportProblem("There are no pictures in that file."); return true
+    }
+
     fun detect(file: File, head: ByteArray, name: String): Format = try { look(file, head, name) } catch (_: java.util.zip.ZipException) { throw ImportProblem("That file is damaged or not finished downloading.") }
 
     private fun look(file: File, head: ByteArray, name: String): Format {
@@ -35,7 +52,6 @@ object Formats {
                 }
             }
             s.length > 68 && s.substring(60, 68) in listOf("BOOKMOBI", "TEXtREAd") -> Format.MOBI
-            s.startsWith("Rar!") || s.startsWith("7z\u00BC\u00AF") -> no("Comics in RAR or 7Z files (CBR, CB7) cannot be opened. Save them as CBZ first.")
             s.startsWith("\u00EADRMION") || s.startsWith("CONT\u0002") || ends(".kfx") -> no("That Kindle file is locked to Amazon's own app.")
             s.startsWith("AT&TFORM") -> no("DjVu files cannot be read yet. Save it as PDF first.")
             s.startsWith("\u00D0\u00CF\u0011\u00E0") -> no("Old Word files (DOC) cannot be read. Save it as DOCX first.")
@@ -60,7 +76,9 @@ object Formats {
     }
 
     /** The pages of a comic in the order a person would put them: page 2 before page 10. */
-    fun pictures(z: ZipFile): List<String> = z.entries().asSequence().filter { !it.isDirectory && Regex(".*\\.(jpe?g|png|webp|gif|bmp)", RegexOption.IGNORE_CASE).matches(it.name) && !it.name.startsWith("__MACOSX") && !it.name.substringAfterLast('/').startsWith(".") }.map { it.name }
+    private val PICTURE = Regex(".*\\.(jpe?g|png|webp|gif|bmp)", RegexOption.IGNORE_CASE)
+    private fun picture(name: String) = PICTURE.matches(name) && !name.startsWith("__MACOSX") && !name.substringAfterLast('/').startsWith(".")
+    fun pictures(z: ZipFile): List<String> = z.entries().asSequence().filter { !it.isDirectory && picture(it.name) }.map { it.name }
         .sortedBy { n -> Regex("\\d+").replace(n.lowercase()) { it.value.trimStart('0').padStart(12, '0') } }.toList()
 
     /** Uses the encoding the file names, or UTF-8 if it holds together, or the old Western one. */

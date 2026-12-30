@@ -20,6 +20,7 @@ object Sorter {
         "Biography" to "biography biographies autobiography autobiographies memoir memoirs diaries correspondence biographie autobiographie biografía biografia lebenserinnerungen",
         "History" to "history* histories historical war* wars* ancient civilization medieval revolution empire* archaeology histoire* historia* geschichte* storia* military holocaust",
         "Art" to "art* arts* artist artists painting paintings drawing* sketching sketch* illustration* architecture design* sculpture photography manga-drawing figure-drawing artistic calligraphy typography kunst zeichnen zeichnung aktzeichnen peinture dessin dibujo pintura arte* disegno crafts* fashion*",
+        "Comics" to "comic-book* comic-books* comics* comic-strip comic-strips graphic-novel* graphic-novels* manga* manhwa* manhua* webtoon* superhero superheroes bande-dessinée fumetti*",
         "Science" to "science* sciences* physics chemistry biology mathematics mathematical math* maths* algebra calculus geometry astronomy medicine medical anatomy physiology neuroscience engineering computer computers programming software algorithm algorithms statistics ecology geology evolution botany zoology electronics naturwissenschaft physik chemie mathematik physique chimie mathématiques física química matemáticas fisica chimica matematica",
         "Ideas" to "philosophy philosophical ethics psychology psychological self-help success* politics political economics economic sociology essays religion religious theology spirituality spiritual bible christianity islam quran hadith buddhism hinduism judaism business* leadership management habits meditation philosophie psychologie filosofía psicología filosofia psicologia essais wisdom logic* stoicism",
         "Novels" to "fiction* novel* novels* romance* love-stories short-stories literary-fiction domestic-fiction bildungsromans classics* roman* romans* novela novelas romanzo romanzi erzählung contes* nouvelles stories*",
@@ -53,6 +54,7 @@ object Sorter {
 
     /** The section for a book, or null. [sample] is its first pages. */
     fun section(title: String, author: String, f: Facts, sample: String, format: Format, rtl: Boolean): String? {
+        if (format == Format.CBZ) return "Comics"
         if (rtl || Script.arabic(title) || Script.arabic(sample) || f.language in setOf("Urdu", "Arabic", "Persian")) return "Eastern"
         val score = HashMap<String, Float>(); fun add(m: Map<String, Int>, by: Float, top: Float = 99f) = m.forEach { (k, n) -> if (n > 0) score[k] = (score[k] ?: 0f) + minOf(n * by, top) }
         add(count(f.subjects.joinToString(" | "), 3), 10f, 34f); add(count(title, 1), 9f, 18f); add(count(f.about.take(1500), 2), 2.2f, 9f)
@@ -68,7 +70,6 @@ object Sorter {
             val talk = Regex("[\"“«„—][^\"”»“\n]{2,160}[\"”»“,]").findAll(s).count() * 1000f / words; val says = Regex("(?i)\\b(said|asked|replied|cried|whispered|dit|répondit|demanda|dijo|preguntó|respondió|sagte|fragte|disse|rispose|chiese)\\b").findAll(s).count() * 1000f / words
             if (talk > 4 && says > 1.5f) score["Novels"] = (score["Novels"] ?: 0f) + 9f
         }
-        if (format == Format.CBZ && score.isEmpty()) return null
         val l = score.entries.sortedByDescending { it.value }; val best = l.firstOrNull() ?: return null
         return if (best.value >= 8f && best.value > (l.getOrNull(1)?.value ?: 0f) * 1.08f) best.key else if (best.value >= 8f && l.take(2).any { it.key == "Novels" }) l.take(2).first { it.key != "Novels" }.key.takeIf { l.size > 1 } ?: "Novels" else null
     }

@@ -57,7 +57,7 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
             Kind.Persian -> OfflineTtsModelConfig(matcha = OfflineTtsMatchaModelConfig(acousticModel = f("model.onnx"), vocoder = f("vocos22.onnx"), tokens = f("tokens.txt"), dataDir = sounds(), noiseScale = .6f))
             Kind.Urdu -> { label(File(f("matcha_tts.onnx")), pack.parts[0].bytes); OfflineTtsModelConfig(matcha = OfflineTtsMatchaModelConfig(acousticModel = f("matcha_tts.onnx"), vocoder = f("vocos22.onnx"), tokens = asset("urdu-tokens.txt"), lexicon = asset("urdu-lexicon.txt"), noiseScale = .6f)) }
             Kind.Piper -> { val m = File(f("model.onnx")); label(m, pack.parts[0].bytes, PIPER); OfflineTtsModelConfig(vits = OfflineTtsVitsModelConfig(model = m.path, tokens = asset("piper-tokens.txt"), dataDir = sounds(), noiseScale = .5f, noiseScaleW = .7f)) }
-            Kind.Letters, Kind.Scribe, Kind.Music, Kind.Nawa -> throw IllegalArgumentException()
+            Kind.Letters, Kind.Scribe, Kind.Music, Kind.Nawa, Kind.Comic -> throw IllegalArgumentException()
         }
         model.numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         return OfflineTts(null, OfflineTtsConfig(model = model)).also { tts = it; loaded = key }

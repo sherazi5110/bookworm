@@ -49,9 +49,13 @@ object Speech {
 
     /** [title] is how many letters at the start are a heading. */
     fun cut(text: String, lang: String, title: Int = 0, recite: Boolean = false): List<Phrase> {
-        val out = ArrayList<Phrase>(); var at = 0; var row = 0; val poem = if (recite) Recital.of(text.split('\n')) else emptyList()
+        val out = ArrayList<Phrase>(); var at = 0; var row = 0; val rows = text.split('\n'); val old = if (recite && lang == "en") Olde.verse(rows.let { r -> var x = 0; r.map { l -> (if (x < title) "" else l).also { x += l.length + 1 } } }) else emptyList(); val poem = if (recite && old.isEmpty()) Recital.of(rows) else emptyList()
         while (at < text.length) {
             val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+            // English verse goes over the ends of its lines, where the sentence does
+            old.firstOrNull { it.from == row && at >= title }?.let { b -> var to = at; for (k in b.from..b.to) to += rows[k].length + 1; to--; val raw = text.substring(at, to); val say = say(raw, lang)
+                if (say.isNotEmpty()) { val x = at + raw.length - raw.trimStart().length; val y = at + raw.trimEnd().length; out += Phrase(x, y, if (b.verse.first && raw.trimEnd().last().isLetter()) say.dropLast(1) + "," else say, Olde.rest(b.verse, raw), b.verse) }
+                row = b.to + 1; at = to + 1 }?.let { continue }
             val verse = poem.getOrNull(row++)?.takeIf { at >= title }
             if (verse != null) { val raw = text.substring(at, end); val say = say(raw, lang); if (say.isNotEmpty()) { val a = at + raw.length - raw.trimStart().length; val b = at + raw.trimEnd().length; out += Phrase(a, b, Recital.say(say, verse, lang), Recital.rest(verse, say.last() in "?!؟"), verse) } }
             else if (at < end) { val head = at < title; val bits = sentences(text, at, end, lang)
@@ -95,7 +99,7 @@ object Speech {
     /** The same words as they are spoken. */
     fun say(raw: String, lang: String, title: Boolean = false): String {
         var s = raw.replace('\u00A0', ' ').replace("\u00AD", "").replace("\u200B", "").replace(Regex("[‘’ʼ]"), "'").replace(Regex("[“”„«»\"「」『』_*#|~^]"), "")
-        s = s.replace(Regex("\\[\\d{1,3}]|(?<=\\p{L})[¹²³⁴-⁹]+"), "").replace(Regex("https?://\\S+|www\\.\\S+"), "").replace(Regex("(?<=\\s|^)'(?=\\p{L})|(?<=[\\p{L}.,!?])'(?=\\s|$)"), "")
+        s = s.replace(Regex("\\[\\d{1,3}]|(?<=\\p{L})[¹²³⁴-⁹]+"), "").replace(Regex("https?://\\S+|www\\.\\S+"), "").let { if (lang == "en") Olde.words(it) else it }.replace(Regex("(?i)(?<=\\s|^)'(?=\\p{L})${if (lang == "en") "(?!(?:${Olde.KEPT})\\b)" else ""}|(?<=[\\p{L}.,!?])'(?=\\s|$)"), "")
         s = s.replace(Regex("\\s*[—–]\\s*|\\s+-{1,3}\\s+|--+"), ", ").replace(Regex("\\s*(…|\\.\\s?\\.\\s?\\.)\\s*(?=\\S)"), ", ").replace(Regex("…|\\.\\.\\."), ".").replace(Regex("[()\\[\\]{}]"), ", ")
         if (title || s.length > 6 && s.none { it.isLowerCase() } && s.any { it.isUpperCase() }) if (s.none { it.isLowerCase() }) s = s.split(' ').joinToString(" ") { w -> if (roman(w.trim('.', ',', ':')) != null && w.length < 6) w else w.lowercase().replaceFirstChar { it.uppercase() } }
         s = s.replace(Regex("(?i)\\b(chapter|book|part|volume|act|scene|canto|stave|chapitre|livre|partie|tome|capítulo|libro|parte|capitolo|kapitel|buch|teil|louis|henry|george|charles|edward|james|william|richard|elizabeth|mary|pius)\\s+([IVXLC]+)\\b")) { m -> roman(m.groupValues[2])?.let { "${m.groupValues[1]} $it" } ?: m.value }

@@ -7,3 +7,9 @@
 -dontwarn org.bouncycastle.**
 -dontwarn com.gemalto.jp2.**
 -keep class com.tom_roush.pdfbox.pdmodel.font.encoding.** { *; }
+# Opening RAR and 7Z comics: kinds of packing that comics do not use, and a logger that is not there.
+-dontwarn org.apache.commons.compress.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**
+-dontwarn org.slf4j.**

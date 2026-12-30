@@ -17,7 +17,7 @@ enum class Mood(val label: String, val note: String, val pieces: List<String>) {
     Jazz("Jazz", "A small band in a late café", emptyList()), Lofi("Lo-fi", "Soft beats from an old record", emptyList()), Epic("Epic", "A great orchestra, for battles and heroes", emptyList());
 
     companion object {
-        private val SHELF = mapOf("Adventure" to Adventure, "Fantasy" to Fantasy, "Mystery" to Mystery, "Ideas" to Calm, "Poetry" to Calm, "History" to History, "Science" to Space, "Biography" to Fire, "Children’s" to Children, "Plays" to Suspense, "Art" to Calm, "Eastern" to Eastern)
+        private val SHELF = mapOf("Adventure" to Adventure, "Fantasy" to Fantasy, "Mystery" to Mystery, "Ideas" to Calm, "Poetry" to Calm, "History" to History, "Science" to Space, "Biography" to Fire, "Children’s" to Children, "Plays" to Suspense, "Art" to Calm, "Comics" to Adventure, "Eastern" to Eastern)
         private val WORDS = mapOf(
             Horror to "horror ghost ghosts ghostly vampire vampires corpse corpses coffin grave graves haunted scream screamed dracula demon demons monster monsters werewolf zombie blood terror ghastly hideous undead crypt witchcraft nightmare جن بھوت خوف قبر شیطان",
             Mystery to "mystery detective inspector murder murdered murderer clue clues suspect suspects alibi crime criminal sherlock holmes poirot police witness case investigation thief stolen sleuth قتل جاسوس مجرم سراغ",

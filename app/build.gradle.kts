@@ -11,8 +11,8 @@ android {
         applicationId = "app.bookworm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.8"
+        versionCode = 10
+        versionName = "0.9"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Our own key makes each new build install over the last one. It is not in the public project; without it, Android's debug key signs.
@@ -57,6 +57,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation(files("libs/sherpa-onnx-1.13.8.aar", "libs/tesseract4android-4.9.0.aar", "libs/pdfbox-android-2.0.27.0.aar", "libs/onnxruntime-java-1.28.2.aar"))
+    // comics in RAR and 7Z files
+    implementation("com.github.junrar:junrar:8.1.2")
+    implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("org.tukaani:xz:1.10")
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

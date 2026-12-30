@@ -6,6 +6,7 @@ import app.bookworm.data.Book
 import app.bookworm.data.Chapter
 import app.bookworm.data.Format
 import java.io.Closeable
+import java.io.File
 
 /** A part of a book to be told. [title] letters at the start are a heading; the first [skip] letters were already said with the part before. */
 class Telling(val text: String, val title: Int = 0, val skip: Int = 0)
@@ -31,6 +32,9 @@ abstract class Tale(val book: Book) : Closeable {
     open var bare = true
     /** What a part is for. */
     open fun sort(part: Int): Sort = Sort.Body
+    /** Who says what stands at [at]; only comics know. */
+    open fun role(part: Int, at: Int) = NARRATOR
+    open val cast: Cast? get() = null
     /** The names of the parts, if they have any. */
     open val names: List<String> get() = emptyList()
     /** The language to look for in pages that are pictures. */
@@ -82,4 +86,4 @@ class PageTale(context: Context, book: Book) : Tale(book) {
     override fun close() = print.close()
 }
 
-fun tale(context: Context, book: Book): Tale = if (book.format == Format.PDF || book.format == Format.CBZ) PageTale(context, book) else TextTale(book, app.bookworm.reader.Shelved.text(context, book))
+fun tale(context: Context, book: Book): Tale = if (book.format == Format.CBZ) ComicTale(context, book) { n -> File(context.filesDir, "voices/comic/$n").takeIf { it.isFile } } else if (book.format == Format.PDF) PageTale(context, book) else TextTale(book, app.bookworm.reader.Shelved.text(context, book))

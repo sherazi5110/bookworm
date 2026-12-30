@@ -37,6 +37,9 @@ class Loupe {
     fun near(z: Float) { set(z, Offset(size.width / 2, size.height / 2)); rest() }
 
     suspend fun to(z: Float, at: Offset) { val from = zoom; val spot = under(at); val p = pan; animate(0f, 1f, animationSpec = tween(260, easing = FastOutSlowInEasing)) { k, _ -> val now = from + (z - from) * k; pan = if (z <= 1f) p * (1 - k) else keep(at - spot * now, now); zoom = now }; rest() }
+    /** Fills the screen with a panel. */
+    suspend fun frame(r: Rect) { val z = minOf(size.width / r.width, size.height / r.height).times(.97f).coerceIn(1f, MOST); val was = zoom; val from = pan; val to = keep(Offset(size.width / 2 - r.center.x * z, size.height / 2 - r.center.y * z), z); if (abs(was - z) < .005f && (from - to).getDistance() < 2) return
+        animate(0f, 1f, animationSpec = tween(380, easing = FastOutSlowInEasing)) { k, _ -> zoom = was + (z - was) * k; pan = from + (to - from) * k } }
     suspend fun jump(at: Offset) = to(if (zoom > 1.04f) 1f else 2.2f, at)
     suspend fun glide(v: Offset) { val from = pan; if (v.getDistance() < 80) return; AnimationState(Offset.VectorConverter, from, v).animateDecay(exponentialDecay(1.6f)) { if (held) cancelAnimation(); pan = keep(value, zoom) } }
     /** Brings a line into view if it is not. */

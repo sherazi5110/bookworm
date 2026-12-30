@@ -12,7 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-enum class Kind { Story, Kokoro, Persian, Urdu, Nawa, Piper, Letters, Scribe, Music }
+enum class Kind { Story, Kokoro, Persian, Urdu, Nawa, Piper, Letters, Scribe, Music, Comic }
 
 /** One file of a pack. A name with a folder in it is shared between packs. [sha] says whether it arrived whole. */
 class Part(val name: String, val url: String, val bytes: Long, val sha: String)
@@ -21,7 +21,7 @@ class Part(val name: String, val url: String, val bytes: Long, val sha: String)
 class Pack(val id: String, val name: String, val note: String, val kind: Kind, val langs: Set<String>, val parts: List<Part>) { val bytes = parts.sumOf { it.bytes } }
 
 /** Someone who can read aloud. [pace] and [tone] make a voice slower or deeper than it was recorded. */
-class Voice(val id: String, val name: String, val note: String, val pack: String, val n: Int, val langs: Set<String>, val pace: Float = 1f, val tone: Float = 1f) { fun slow(by: Float) = Voice(id, name, note, pack, n, langs, pace * by, tone) }
+class Voice(val id: String, val name: String, val note: String, val pack: String, val n: Int, val langs: Set<String>, val pace: Float = 1f, val tone: Float = 1f) { val woman get() = note.contains("woman", true); fun slow(by: Float) = Voice(id, name, note, pack, n, langs, pace * by, tone) }
 
 /** Languages by their code, each written in its own letters. */
 val LANGUAGES = linkedMapOf("en" to "English", "fr" to "Français", "es" to "Español", "it" to "Italiano", "de" to "Deutsch", "pt" to "Português", "el" to "Ελληνικά", "ur" to "اردو", "hi" to "हिन्दी", "fa" to "فارسی", "ar" to "العربية", "zh" to "中文", "ja" to "日本語", "ko" to "한국어", "tr" to "Türkçe", "ru" to "Русский", "nl" to "Nederlands", "pl" to "Polski", "sv" to "Svenska", "da" to "Dansk", "fi" to "Suomi", "cs" to "Čeština", "hu" to "Magyar", "ro" to "Română", "uk" to "Українська", "bg" to "Български", "id" to "Bahasa Indonesia", "vi" to "Tiếng Việt")
@@ -76,10 +76,14 @@ const val HOME = "https://raw.githubusercontent.com/sherazi5110/bookworm-voices/
 const val PIECE = 90_000_000L
 /** Where Bookworm's own copy of a file is, piece by piece; nothing for what it has no copy of. */
 fun copies(pack: Pack, p: Part, piece: Long = PIECE): List<String> {
-    if (pack.kind !in setOf(Kind.Story, Kind.Kokoro, Kind.Urdu, Kind.Persian, Kind.Nawa, Kind.Piper)) return emptyList()
+    if (pack.kind !in setOf(Kind.Story, Kind.Kokoro, Kind.Urdu, Kind.Persian, Kind.Nawa, Kind.Piper, Kind.Comic)) return emptyList()
     val n = "$HOME/" + if ('/' in p.name) p.name.substringAfter('/') else if (pack.kind == Kind.Persian && p.name == "tokens.txt") "persian-tokens.txt" else "${pack.id}-${p.name}"
     return if (p.bytes <= piece) listOf(n) else (0..(p.bytes - 1) / piece).map { "$n.$it" }
 }
+
+/** What reads comics: it finds the balloons, reads them, and tells the speakers apart. */
+val COMIC = Pack("comic", "Comics and manga", "Finds the balloons, reads them and tells the speakers apart", Kind.Comic, ComicEye.READS, listOf(Part("finder.onnx", "$HOME/comic-finder.onnx", 11120765, "5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79"), Part("eye.onnx", "$HOME/comic-eye.onnx", 24723469, "516041581b1caa86719a1593d4951119921cee14d91d09e96514d7f378cd7b3d"), Part("pen.onnx", "$HOME/comic-pen.onnx", 16234092, "a3e13f583851468bab687fc5247463512d0966f02588f63e3d4f5246f7aa360f"), Part("letters.txt", "$HOME/comic-letters.txt", 39220, "a3acd023af3f1e0e0d4cdabc57518f7c9faa621df98cd5f777574f79d6774935"), Part("heads.onnx", "$HOME/comic-heads.onnx", 12104665, "d230dfd504f230e8df7f07953e2f0b08dd4ba9c8db51eda89b25e3785cd40bc4"), Part("faces.onnx", "$HOME/comic-faces.onnx", 45060695, "dc2fdac7dc812af86cdb70be880c92223f6647189ad9bf2cbe73390e17ccb0cf"), Part("woman.bin", "$HOME/comic-woman.bin", 2048, "e7489c3f501e22bba2f72380d3c3e09a23eb73aa167ea194ad8e26349016b728")))
+private val ALL get() = PACKS + LETTERS + MUSIC + COMIC
 
 /** Fetches packs, carries on where a broken download stopped, checks every file, and removes packs again. */
 class Voices(context: Context, private val scope: CoroutineScope, private val piece: Long = PIECE, private val fetch: (String, Long) -> HttpURLConnection = ::connect) {
@@ -99,9 +103,9 @@ class Voices(context: Context, private val scope: CoroutineScope, private val pi
     fun file(pack: Pack, p: Part) = if ('/' in p.name) File(dir, p.name) else File(dir, "${pack.id}/${p.name}")
     /** A file may have grown a label at its end since it arrived. */
     private fun whole(pack: Pack, p: Part) = file(pack, p).let { it.isFile && it.length() >= p.bytes }
-    fun look() { here = (PACKS + LETTERS + MUSIC).filter { k -> k.parts.all { whole(k, it) } }.map { it.id }.toSet() }
+    fun look() { here = ALL.filter { k -> k.parts.all { whole(k, it) } }.map { it.id }.toSet() }
     fun has(v: Voice) = v.pack in here
-    fun pack(id: String) = (PACKS + LETTERS + MUSIC).first { it.id == id }
+    fun pack(id: String) = ALL.first { it.id == id }
     fun size(pack: Pack) = pack.parts.filter { !whole(pack, it) }.sumOf { it.bytes }
 
     /** All the music at once would be too much for the one who sends it. */
@@ -126,7 +130,7 @@ class Voices(context: Context, private val scope: CoroutineScope, private val pi
 
     fun remove(pack: Pack) {
         stop(pack); File(dir, pack.id).deleteRecursively()
-        for (p in pack.parts) if ('/' in p.name && (PACKS + LETTERS + MUSIC).none { it.id != pack.id && it.id in here && it.parts.any { q -> q.name == p.name } }) File(dir, p.name).delete()
+        for (p in pack.parts) if ('/' in p.name && ALL.none { it.id != pack.id && it.id in here && it.parts.any { q -> q.name == p.name } }) File(dir, p.name).delete()
         look()
     }
 

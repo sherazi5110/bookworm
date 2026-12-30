@@ -40,6 +40,7 @@ class Importer(private val context: Context) {
                 while (true) { val n = stream.read(buf); if (n < 0) break; if (size < head.size) buf.copyInto(head, size.toInt(), 0, minOf(head.size - size.toInt(), n)); sha.update(buf, 0, n); out.write(buf, 0, n); size += n }
             }
             if (size == 0L) throw ImportProblem("That file is empty.")
+            if (head.size > 5) { val again = File.createTempFile("comic", null, context.cacheDir); try { if (Formats.repack(temp, head, again)) { again.copyTo(temp, true); temp.inputStream().use { it.read(head) } } } finally { again.delete() } }
             // the file's own contents say what it is; names and types are often wrong
             val format = Formats.detect(temp, head, name)
             val id = sha.digest().joinToString("") { "%02x".format(it) }.take(16)
