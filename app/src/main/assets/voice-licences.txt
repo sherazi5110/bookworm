@@ -1,5 +1,5 @@
 VOICES
-The voices are downloaded from their makers' pages when you ask for them.
+The voices are downloaded when you ask for them, from github.com/sherazi5110/bookworm-voices, or from their makers if that cannot be reached.
 Storytellers: Supertonic 3 by Supertone, OpenRAIL-M licence.
 Heart and friends: Kokoro 82M by hexgrad, Apache License 2.0.
 Khadijah and Musa: Matcha-TTS Persian voices from the k2-fsa project, CC0.

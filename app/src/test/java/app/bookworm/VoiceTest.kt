@@ -89,6 +89,22 @@ class VoiceTest {
         assertTrue(v.problem ?: "never came", came); assertEquals(0L, asked[0]); assertTrue("$asked", asked[1] >= 90_000); assertArrayEquals(data, v.file(p, p.parts[0]).readBytes()); assertTrue(v.coming.isEmpty()); v.remove(p); assertFalse(v.file(p, p.parts[0]).exists())
     }
 
+    @Test fun `voices come from our own pages, piece by piece, and from their makers' when those fail`() {
+        val data = ByteArray(200_000) { (it * 31 % 251).toByte() }; val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }; val p = Pack("test", "Test", "", Kind.Story, setOf("en"), listOf(Part("a.bin", "https://example.com/a", data.size.toLong(), sha)))
+        fun gone(u: String) = object : HttpURLConnection(URL(u)) { override fun connect() {}; override fun disconnect() {}; override fun usingProxy() = false; override fun getResponseCode() = 404 }
+        /** [breaks]: the first try at the second piece stops half way. [until]: from this piece on nothing is there. */
+        fun run(breaks: Boolean, until: Int): List<String> {
+            val asked = java.util.Collections.synchronizedList(ArrayList<String>()); var broke = false
+            val v = Voices(app, CoroutineScope(Dispatchers.Main), 70_000) { u, from -> asked += u.substringAfterLast('/') + "@" + from; if (u.startsWith(HOME)) { val k = u.substringAfterLast('.').toInt(); val d = data.copyOfRange(k * 70_000, minOf(data.size, (k + 1) * 70_000)); if (k >= until) gone(u) else Fake(URL(u), d, from, if (breaks && k == 1 && !broke) { broke = true; 30_000 } else d.size) } else Fake(URL(u), data, from, data.size) }
+            var came = false; v.arrived = { came = true }; v.get(p); val end = System.currentTimeMillis() + 20_000; while (!came && System.currentTimeMillis() < end) { org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS); Thread.sleep(10) }
+            assertTrue("$asked ${v.problem}", came); assertArrayEquals(data, v.file(p, p.parts[0]).readBytes()); v.remove(p); return asked
+        }
+        assertEquals(listOf("test-a.bin.0@0", "test-a.bin.1@0", "test-a.bin.2@0"), run(false, 9))
+        assertEquals("the maker's page goes on where ours broke off", listOf("test-a.bin.0@0", "test-a.bin.1@0", "a@100000"), run(true, 9))
+        assertEquals(listOf("test-a.bin.0@0", "a@0"), run(false, 0)); assertEquals(listOf("test-a.bin.0@0", "test-a.bin.1@0", "a@70000"), run(false, 1))
+        for (k in PACKS) for (f in k.parts) { val c = copies(k, f); assertEquals(maxOf(1, ((f.bytes + PIECE - 1) / PIECE).toInt()), c.size); println("AWARD ${c.joinToString(" ")} ${f.bytes}") }; for (k in LETTERS + MUSIC) assertTrue(k.parts.all { copies(k, it).isEmpty() })
+    }
+
     // ---- the narrator ----
     private class Tape : Outlet { @Volatile var n = 0L; @Volatile var on = false; override fun open(rate: Int) { on = true; n = 0 }; override fun write(b: ShortArray, from: Int, n: Int): Int { this.n += n; return n }; override val heard get() = n; override fun pause() {}; override fun play() {}; override fun empty() { n = 0 }; override fun close() { on = false }; override fun pace(speed: Float, tone: Float) {} }
 

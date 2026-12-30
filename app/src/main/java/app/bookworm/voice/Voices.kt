@@ -69,8 +69,18 @@ val LETTERS: List<Pack> = run {
 } + listOf("en" to ("eng" to LETTER_EN), "hi" to ("hin" to LETTER_HI), "fr" to ("fra" to LETTER_FR), "es" to ("spa" to LETTER_ES), "it" to ("ita" to LETTER_IT), "de" to ("deu" to LETTER_DE), "pt" to ("por" to LETTER_PT), "el" to ("ell" to LETTER_EL), "tr" to ("tur" to LETTER_TR), "ru" to ("rus" to LETTER_RU), "zh" to ("chi_sim" to LETTER_ZH), "ja" to ("jpn" to LETTER_JA))
     .map { (l, f) -> Pack("letters-$l", LANGUAGES.getValue(l), "", Kind.Letters, setOf(l), listOf(Part("tessdata/${f.first}.traineddata", "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$TESS/${f.first}.traineddata", f.second.first, f.second.second))) }
 
+/** The voices as Bookworm keeps them itself. No file there is longer than [PIECE]; a longer one is several, one after the other. */
+const val HOME = "https://raw.githubusercontent.com/sherazi5110/bookworm-voices/main/v1"
+const val PIECE = 90_000_000L
+/** Where Bookworm's own copy of a file is, piece by piece; nothing for what it has no copy of. */
+fun copies(pack: Pack, p: Part, piece: Long = PIECE): List<String> {
+    if (pack.kind !in setOf(Kind.Story, Kind.Kokoro, Kind.Urdu, Kind.Persian)) return emptyList()
+    val n = "$HOME/" + if ('/' in p.name) p.name.substringAfter('/') else if (pack.kind == Kind.Persian && p.name == "tokens.txt") "persian-tokens.txt" else "${pack.id}-${p.name}"
+    return if (p.bytes <= piece) listOf(n) else (0..(p.bytes - 1) / piece).map { "$n.$it" }
+}
+
 /** Fetches packs, carries on where a broken download stopped, checks every file, and removes packs again. */
-class Voices(context: Context, private val scope: CoroutineScope, private val fetch: (String, Long) -> HttpURLConnection = ::connect) {
+class Voices(context: Context, private val scope: CoroutineScope, private val piece: Long = PIECE, private val fetch: (String, Long) -> HttpURLConnection = ::connect) {
     private val dir = File(context.filesDir, "voices")
     /** How much of a pack has arrived, from 0 to 1, while it is being fetched. */
     val coming = mutableStateMapOf<String, Float>()
@@ -104,7 +114,7 @@ class Voices(context: Context, private val scope: CoroutineScope, private val fe
                 if (pack.kind == Kind.Music) { turns.acquire(); mine = true }
                 val need = size(pack); if (dir.apply { mkdirs() }.usableSpace < need + 60_000_000) throw IOException("There is not enough room. ${pack.name} needs ${need / 1_000_000} MB.")
                 val all = pack.parts.sumOf { it.bytes }.toFloat(); var done = 0L
-                for (p in pack.parts) { if (!whole(pack, p)) withContext(Dispatchers.IO) { bring(p, file(pack, p)) { n -> scope.launch { if (pack.id in coming) coming[pack.id] = ((done + n) / all).coerceIn(0f, 1f) } } }; done += p.bytes; coming[pack.id] = done / all }
+                for (p in pack.parts) { if (!whole(pack, p)) withContext(Dispatchers.IO) { bring(p, copies(pack, p, piece), file(pack, p)) { n -> scope.launch { if (pack.id in coming) coming[pack.id] = ((done + n) / all).coerceIn(0f, 1f) } } }; done += p.bytes; coming[pack.id] = done / all }
                 look(); coming.remove(pack.id); arrived(pack)
             } catch (e: CancellationException) { throw e } catch (e: IOException) { problem = e.message?.takeIf { it.endsWith(".") && ' ' in it } ?: "The download stopped. Check the internet, then tap Download again: it carries on where it was." } finally { if (mine) turns.release(); coming.remove(pack.id) }
         }
@@ -118,23 +128,25 @@ class Voices(context: Context, private val scope: CoroutineScope, private val fe
         look()
     }
 
-    private suspend fun bring(p: Part, to: File, seen: (Long) -> Unit) {
-        to.parentFile!!.mkdirs(); val part = File(to.path + ".part"); var tries = 0; var last = 0L
+    /** From Bookworm's own [copies] if there are any; from the maker's page when those cannot be had. The files are the same, so either goes on where the other stopped. */
+    private suspend fun bring(p: Part, copies: List<String>, to: File, seen: (Long) -> Unit) {
+        to.parentFile!!.mkdirs(); val part = File(to.path + ".part"); var tries = 0; var last = 0L; var own = copies.isNotEmpty()
         while (true) {
             var had = part.length(); if (had > p.bytes) { part.delete(); had = 0 }
             try {
                 if (had < p.bytes) {
-                    val c = fetch(p.url, had)
+                    val k = if (own && copies.size > 1) (had / piece).toInt() else 0; val inside = had - k * piece; val c = fetch(if (own) copies[k] else p.url, inside)
                     try {
-                        val code = c.responseCode; if (code != 200 && code != 206) throw IOException("HTTP $code"); if (code == 200) had = 0
-                        c.inputStream.use { i -> java.io.FileOutputStream(part, code == 206).use { o -> val b = ByteArray(1 shl 16); var n = had
+                        val code = c.responseCode; if (code != 200 && code != 206) throw IOException("HTTP $code"); if (code == 200 && inside > 0) had -= inside // it starts over instead of going on
+                        c.inputStream.use { i -> java.io.FileOutputStream(part, true).use { o -> o.channel.truncate(had); val b = ByteArray(1 shl 16); var n = had
                             while (true) { currentCoroutineContext().ensureActive(); val r = i.read(b); if (r < 0) break; o.write(b, 0, r); n += r; if (n - last > 300_000 || n < last) { last = n; seen(n) } } } }
                     } finally { c.disconnect() }
                 }
+                if (own && copies.size > 1 && part.length() > had && part.length() < p.bytes && part.length() % piece == 0L) continue // on to the next piece
                 if (part.length() < p.bytes) throw IOException("cut off")
                 if (sha(part) != p.sha) { part.delete(); throw IOException("damaged") }
                 if (!part.renameTo(to)) throw IOException("rename"); return
-            } catch (e: CancellationException) { throw e } catch (e: IOException) { if (part.length() > had + 1_000_000) tries = 0; if (++tries > 4) throw e; delay(1500L * tries) }
+            } catch (e: CancellationException) { throw e } catch (e: IOException) { if (part.length() > had + 1_000_000) tries = 0 else own = false; if (++tries > 4) throw e; delay(1500L * tries) }
         }
     }
 
