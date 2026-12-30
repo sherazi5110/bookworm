@@ -1,0 +1,392 @@
+package app.bookworm
+
+import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.bookworm.data.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+private const val PHONE = "w412dp-h892dp-port-xhdpi"
+private const val TABLET = "w1280dp-h800dp-land-hdpi"
+
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneWordsTest : Walk() { @Test fun words() = words("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletWordsTest : Walk() { @Test fun words() = words("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneTest : Walk() { @Test fun phone() = walk("phone"); @Test fun touch() = soft(); @Test fun fonts() = fonts0() }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletTest : Walk() { @Test fun tablet() = walk("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneStudioTest : Walk() { @Test fun studio() = studio("phone"); @Test fun film() = film("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletStudioTest : Walk() { @Test fun studio() = studio("tablet") }
+
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneShelfTest : Walk() { @Test fun shelves() = shelves("phone"); @Test fun welcome() = hello("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletShelfTest : Walk() { @Test fun shelves() = shelves("tablet"); @Test fun welcome() = hello("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneRowsTest : Walk() { @Test fun rows() = rows("phone", 4) }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletRowsTest : Walk() { @Test fun rows() = rows("tablet", 4) }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneRightTest : Walk() { @Test fun right() = right("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletRightTest : Walk() { @Test fun right() = right("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletDrawTest : Walk() { @Test fun drawn() = drawn("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneDrawTest : Walk() { @Test fun drawn() = drawn("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneAudioTest : Walk() { @Test fun audio() = audio("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletAudioTest : Walk() { @Test fun audio() = audio("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneStageTest : Walk() { @Test fun staged() = staged("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletStageTest : Walk() { @Test fun staged() = staged("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = "w892dp-h412dp-land-xhdpi") class LyingStageTest : Walk() { @Test fun lying() = lying("lying") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFindTest : Walk() { @Test fun found() = found("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFindTest : Walk() { @Test fun found() = found("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneColoursTest : Walk() { @Test fun colours() = colours("phone") }
+
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneCarryTest : Walk() { @Test fun carried() = carried("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletCarryTest : Walk() { @Test fun carried() = carried("tablet") }
+
+abstract class Walk {
+    // the drawing library looks up its classes once, and has to do it from this thread
+    init { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4)) }
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun settle() { repeat(12) { rule.waitForIdle(); Thread.sleep(60) }; rule.waitForIdle() }
+    private fun shot(name: String) {
+        settle(); val dir = System.getProperty("shots") ?: return; val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        val latch = java.util.concurrent.CountDownLatch(1); android.view.PixelCopy.request(rule.activity.window, b, { latch.countDown() }, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private val model get() = androidx.lifecycle.ViewModelProvider(rule.activity)[AppModel::class.java]
+
+    @org.junit.Before fun fresh() { rule.activity.filesDir.deleteRecursively(); rule.activity.filesDir.mkdirs(); model.forget(); model.fill(testBooks(model.getApplication<android.app.Application>())) }
+
+    /** Holds what is at [from] and carries it to [to]; [rest] is how long it stays there before it is let go. */
+    private fun haul(from: Offset, to: Offset, name: String? = null, rest: Long = 200) {
+        rule.onRoot().performTouchInput { down(from) }; Thread.sleep(20); rule.mainClock.advanceTimeBy(560); org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        for (i in 1..12) { rule.onRoot().performTouchInput { moveTo(from + (to - from) * (i / 12f)) }; rule.mainClock.advanceTimeBy(32); if (i == 6 && name != null) shot("$name-air") }
+        rule.mainClock.advanceTimeBy(rest); if (name != null) shot("$name-over"); if (name != null) rule.mainClock.autoAdvance = false; rule.onRoot().performTouchInput { up() }
+        if (name != null) { for (i in 1..3) { rule.mainClock.advanceTimeBy(96); shot("$name-down$i") }; rule.mainClock.autoAdvance = true }; settle(); if (name != null) shot("$name-done")
+    }
+    /** Books and ornaments carried from shelf to shelf. */
+    protected fun carried(p: String) {
+        val all = model.books; val mine = all.filter { it.genre == "Mine" }.take(5); val novels = all.filter { it.genre != "Mine" && !it.rtl }.take(3).map { it.copy(genre = "Novels") }; model.fill(mine + novels); model.settings { it.copy(night = false) }; settle(); shot("$p-c0"); val px = rule.density.density
+        val mid = { n: String -> box(n).center }
+        fun kinds(): List<String> = rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Image), true).fetchSemanticsNodes().filter { it.boundsInRoot.left >= 0 && it.boundsInRoot.left < rule.activity.window.decorView.width }.mapNotNull { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.firstOrNull() }
+        
+        println("AWARD $p ${kinds()} ${model.memory.order}"); assertEquals("no ornament twice", kinds().size, kinds().toSet().size)
+        val spare = model.sections.size.let { "Spare1" }; val first = model.things(spare).first(); val name = app.bookworm.ui.THINGS.getValue(first.kind).name
+        // ---- taken away, it is gone at once; put on another shelf, it stands only there ----
+        assertTrue(name in kinds()); model.held = Held.Piece(spare, first.id); settle(); act(rule.onNodeWithContentDescription("Remove")); assertFalse(name in kinds()); shot("$p-c1-gone"); model.addThing("Awards", first.kind, 6); settle(); assertTrue(kinds().count { it == name } <= 1); model.removeThing("Awards", model.things("Awards").last().id); settle()
+        // ---- an ornament from one shelf to another, and along its own ----
+        val o = model.things("Mine").last(); val oName = app.bookworm.ui.THINGS.getValue(o.kind).name; val target = rule.onAllNodesWithContentDescription("Novels, 3 books").fetchSemanticsNodes().first().boundsInRoot
+        if (oName in kinds()) { haul(mid(oName), Offset(rule.activity.window.decorView.width * .8f, target.center.y), "$p-c2"); println("AWARD $p ornament ${model.memory.things.mapValues { it.value.map { t -> t.kind to t.at } }}")
+            assertTrue(model.things("Novels").any { it.kind == o.kind }); assertFalse(model.things("Mine").any { it.kind == o.kind }); assertTrue(box(oName).center.y in target.top..target.bottom); assertNull(model.held) }
+        // ---- a book to another section, to an exact place ----
+        val b = mine[1]; val to = "Pull out ${novels[1].title}"; val goal = box(to); haul(mid("Pull out ${b.title}"), Offset(goal.left + 2, goal.center.y), "$p-c3"); println("AWARD $p book ${model.sections.map { it.key to it.books.map { b -> b.title } }}")
+        assertEquals(listOf(novels[0].id, b.id, novels[1].id, novels[2].id), model.sections.first { it.key == "Novels" }.books.map { it.id }); assertNull(model.held); assertTrue(box("Pull out ${b.title}").center.y in target.top..target.bottom)
+        // ---- to another place on its own shelf ----
+        haul(mid("Pull out ${novels[2].title}"), mid("Pull out ${novels[0].title}") - Offset(20 * px, 0f)); assertEquals(listOf(novels[2].id, novels[0].id, b.id, novels[1].id), model.sections.first { it.key == "Novels" }.books.map { it.id })
+        // ---- the shelf of awards takes no books ----
+        val before = model.sections.map { it.books.map { x -> x.id } }; val awards = rule.onAllNodes(hasContentDescription("Your awards", true)).fetchSemanticsNodes().first().boundsInRoot; haul(mid("Pull out ${b.title}"), awards.center); assertEquals(before, model.sections.map { it.books.map { x -> x.id } }); assertEquals("This shelf is for your awards.", model.message); model.message = null; settle(); assertNotNull(box("Pull out ${b.title}"))
+        // ---- on an empty shelf it begins a new section, right there ----
+        val low = Offset(awards.center.x, awards.bottom + awards.height / 2); haul(mid("Pull out ${b.title}"), low); assertTrue("${model.held}", model.held is Held.Fresh); shot("$p-c4-name"); rule.onNodeWithContentDescription("Name of the shelf").performTextInput("Bedside"); settle(); act(rule.onNodeWithText("Put it there")); shot("$p-c5-begun"); assertEquals(listOf(b.id), model.sections.first { it.name == "Bedside" }.books.map { it.id }); assertTrue("${box("Pull out ${b.title}")} $low", box("Pull out ${b.title}").let { low.y in it.top - awards.height / 2..it.bottom + awards.height / 2 })
+        // ---- pulled out, then carried off; and a tap or a long hold still do what they did ----
+        rule.onNodeWithContentDescription("Pull out ${b.title}", useUnmergedTree = true).performClick(); settle(); haul(mid("Open ${b.title}"), mid("Pull out ${mine[0].title}"), "$p-c6"); assertEquals("Mine", model.memory.homes[b.id]); assertFalse(model.sections.any { it.name == "Bedside" })
+        rule.onNodeWithContentDescription("Pull out ${b.title}", useUnmergedTree = true).performTouchInput { longClick(center, 1300) }; settle(); assertEquals(Held.Volume(b.id), model.held); model.held = null; settle()
+        // ---- held at the side of the screen: the next shelves come ----
+        model.fill(all); settle(); shot("$p-c7"); val far = all.first { it.genre == "Mine" }; val w = rule.activity.window.decorView.width.toFloat(); val y = rule.onAllNodes(hasContentDescription("My books", true)).fetchSemanticsNodes().first().boundsInRoot.center.y
+        val from = mid("Pull out ${far.title}"); rule.onRoot().performTouchInput { down(from) }; Thread.sleep(20); rule.mainClock.advanceTimeBy(560); org.robolectric.shadows.ShadowLooper.idleMainLooper(); for (i in 1..8) { rule.onRoot().performTouchInput { moveTo(from + (Offset(w - 6, y) - from) * (i / 8f)) }; rule.mainClock.advanceTimeBy(32) }
+        var n = 0; while (model.librarySide == 0 && n++ < 200) { rule.mainClock.advanceTimeBy(64) }; rule.onRoot().performTouchInput { moveTo(Offset(w / 2, y)) }; rule.mainClock.advanceTimeBy(200); shot("$p-c8-next"); rule.onRoot().performTouchInput { up() }; settle(); shot("$p-c9-there"); println("AWARD $p side ${model.librarySide} after $n: ${model.memory.homes} held ${model.held} ${model.message}"); assertEquals(1, model.librarySide)
+        model.held = null
+        // ---- the shelf of books being read ----
+        model.fill(mine + novels); settle(); model.open(mine[0], null); settle(); rule.runOnUiThread { model.closeBook() }; settle(); rule.mainClock.advanceTimeBy(3000); settle(); shot("$p-d0"); println("AWARD $p recent ${model.memory.recent}")
+    }
+
+    /** A book drawn out of its row, opened, and shut again, moment by moment. */
+    protected fun drawn(p: String) {
+        settle(); for ((who, b) in listOf("l" to model.sections.first { it.key == "Mine" }.books[1], "r" to model.books.first { it.id == "ghalib" })) {
+            if (who == "r") { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Arabic, Urdu and Persian")); settle(); rule.onAllNodes(hasText("Arabic, Urdu and Persian"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+            shot("$p-$who-0"); rule.mainClock.autoAdvance = false; rule.onAllNodesWithContentDescription("Pull out ${b.title}", useUnmergedTree = true)[0].performClick(); for (i in 1..5) { rule.mainClock.advanceTimeBy(170); shot("$p-$who-$i") }
+            rule.mainClock.autoAdvance = true; settle(); shot("$p-$who-6"); rule.mainClock.autoAdvance = false; rule.onAllNodesWithContentDescription("Open ${b.title}", useUnmergedTree = true)[0].performClick(); var n = 0; while (n < 60 && rule.onAllNodesWithContentDescription("Page ", substring = true).fetchSemanticsNodes().isEmpty()) { n++; rule.mainClock.advanceTimeBy(16); Thread.sleep(30); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            for (i in 7..14) { rule.mainClock.advanceTimeBy(185); shot("$p-$who-$i") }; rule.mainClock.autoAdvance = true; settle(); shot("$p-$who-15"); assertEquals(b.id, model.reading?.id)
+            rule.mainClock.autoAdvance = false; rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; for (i in 16..20) { rule.mainClock.advanceTimeBy(215); shot("$p-$who-$i") }; rule.mainClock.autoAdvance = true; settle(); shot("$p-$who-21"); assertNull(model.reading)
+        }
+    }
+
+    /** A book looked up on the internet: its details and another cover. */
+    protected fun found(p: String) {
+        settle(); val art = java.io.ByteArrayOutputStream().also { o -> val c = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888); android.graphics.Canvas(c).apply { drawColor(0xFF7B2D43.toInt()); drawText("EMMA", 60f, 300f, android.graphics.Paint(1).apply { color = android.graphics.Color.WHITE; textSize = 90f }) }; c.compress(Bitmap.CompressFormat.JPEG, 90, o) }.toByteArray(); val asked = ArrayList<String>(); model.catalogue = app.bookworm.data.Catalogue(answers(art, asked))
+        val f = File(rule.activity.cacheDir, "emma_jane austen_scan.txt").apply { writeText("Emma Woodhouse, handsome, clever, and rich, with a comfortable home. ".repeat(80)) }; f.renameTo(File(rule.activity.cacheDir, "Emma - Jane Austen.txt")); model.import(listOf(android.net.Uri.fromFile(File(rule.activity.cacheDir, "Emma - Jane Austen.txt")))); wait("the book comes") { model.memory.imported.isNotEmpty() }; settle()
+        fun b() = model.memory.imported.first()
+        assertTrue("nothing is asked before it is wanted", asked.isEmpty()); model.detail = b(); settle()
+        fun press(t: String) { rule.onNodeWithContentDescription(t).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        rule.onNodeWithText("Find details online").performClick(); wait("found") { rule.onAllNodesWithContentDescription("Emma, Jane Austen").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("$p-find"); press("Emma, Jane Austen"); wait("the covers come") { rule.onAllNodesWithContentDescription("Cover 3").fetchSemanticsNodes().isNotEmpty() }; settle(); settle(); shot("$p-find-one")
+        press("Cover 3"); rule.onAllNodes(hasText("Save"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); wait("it is kept") { model.memory.facts[b().id] != null }; settle(); settle(); val x = model.book(b().id)!!; assertEquals("Emma" to "Jane Austen", x.title to x.author); assertNotNull("it wears the cover", x.style?.photo); assertNull(model.finding); shot("$p-find-page")
+        model.finding = AppModel.Finding(b(), true); wait("covers") { rule.onAllNodesWithContentDescription("Cover 2, Emma").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("$p-find-cover"); model.finding = null; settle()
+        model.detail = null; model.tab = Tab.Settings; model.settingsTab = 1; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(2); settle(); shot("$p-find-settings")
+        for (u in asked) assertFalse(u, "scan" in u || "Woodhouse" in u)
+        // no internet: it says so and nothing is lost
+        model.catalogue = app.bookworm.data.Catalogue { throw java.io.IOException("off") }; model.finding = AppModel.Finding(b()); wait("it says so") { rule.onAllNodes(hasText("could not be reached", true), true).fetchSemanticsNodes().isNotEmpty() }; shot("$p-find-off"); model.finding = null; settle(); assertNotNull(model.memory.facts[b().id])
+    }
+
+    /** A voice of the test's own, which stops [seconds] into the first sentence and waits. */
+    private fun voice(seconds: Float = 1.5f): app.bookworm.voice.Narrator {
+        val m = model; m.settings { it.copy(voices = mapOf("en" to app.bookworm.voice.DEVICE, "ur" to app.bookworm.voice.DEVICE), music = app.bookworm.voice.Narrator.NONE) }; val stop = (seconds * 20_000).toLong()
+        return app.bookworm.voice.Narrator(m.getApplication<android.app.Application>(), m.voices, kotlinx.coroutines.MainScope(), { m.memory.settings }, object : app.bookworm.voice.Engine { override suspend fun say(text: String, lang: String, voice: app.bookworm.voice.Voice) = app.bookworm.voice.Sound(ShortArray(1200 * text.length) { if (it % 2 == 0) 9000 else -9000 }, 20_000); override fun close() {} },
+            object : app.bookworm.voice.Outlet { @Volatile var n = 0L; override fun open(rate: Int) { n = 0 }; override fun write(b: ShortArray, from: Int, n: Int): Int { if (this.n >= stop) return 0; this.n += n; return n }; override val heard get() = n; override fun pause() {}; override fun play() {}; override fun empty() {}; override fun close() {}; override fun pace(speed: Float, tone: Float) {} }).also { m.lend(it) }
+    }
+    private fun wait(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!f() && System.currentTimeMillis() < end) settle(); assertTrue(what, f()) }
+
+    /** A book being read aloud: the narrator's own screen, the small player over the pages, and what a tap does meanwhile. */
+    protected fun staged(p: String) {
+        settle(); val b = model.books.first { it.title == "Treasure Island" }; val n = voice(); model.open(b, null); settle(); settle(); val first = model.memory.position[b.id] ?: 0
+        rule.onRoot().performTouchInput { click(center) }; settle(); rule.onNodeWithText("Listen").performClick(); wait("it speaks") { n.now != null }; settle(); assertTrue(model.stage); shot("$p-stage-day")
+        model.setNight(true); settle(); shot("$p-stage-night"); fun press(t: String) { rule.onNodeWithContentDescription(t).performClick(); settle() }
+        for (t in listOf("Voice", "Subtitles", "Music", "Timer")) { rule.onNodeWithContentDescription(t).performScrollTo(); press(t); shot("$p-stage-${t.lowercase()}"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle() }
+        press("Show the pages"); assertFalse(model.stage); assertEquals(b.id, model.reading?.id); shot("$p-mini")
+        // a tap at the edge shows what there is to press and leaves the page where it is; a second one puts it away
+        fun page() = rule.onAllNodes(SemanticsMatcher("page") { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.any { it.startsWith("Page ") && " of " in it } == true })[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first().substringBefore('.')
+        val at = page(); rule.onRoot().performTouchInput { click(Offset(width * .93f, height * .4f)) }; settle(); shot("$p-mini-panel"); assertEquals(at, page()); assertTrue(rule.onAllNodesWithContentDescription("Narrator’s screen").fetchSemanticsNodes().isNotEmpty())
+        rule.onRoot().performTouchInput { click(Offset(width * .93f, height * .3f)) }; settle(); assertEquals(at, page()); assertTrue(rule.onAllNodesWithContentDescription("Narrator’s screen").fetchSemanticsNodes().isEmpty())
+        rule.onAllNodesWithContentDescription("Pause")[0].performClick(); settle(); assertFalse(n.playing); val said = n.now; settle(); assertEquals(said, n.now); rule.onAllNodesWithContentDescription("Read on")[0].performClick(); settle(); assertTrue(n.playing)
+        // with the narrator gone a tap turns the page again
+        model.closeBook(); settle(); assertNull(model.reading); model.setNight(false); settle(); shot("$p-mini-shelf"); press("Open the narrator’s screen"); assertTrue(model.stage); press("Put the narrator’s screen away"); assertFalse(model.stage); press("Stop reading aloud"); assertNull(n.book)
+        assertTrue("where the voice was is kept", (model.memory.heard[b.id] ?: -1) >= first)
+        // stopped on another page: it offers to go on from there
+        val long = File(rule.activity.cacheDir, "کہانی.txt").apply { writeText((1..60).joinToString("\n\n") { "ایک دفعہ کا ذکر ہے کہ ایک دور دراز شہر میں ایک بوڑھا آدمی رہتا تھا۔ اسے کتابوں سے بہت محبت تھی۔ وہ ہر شام اپنی پرانی کرسی پر بیٹھ کر کہانیاں پڑھتا تھا اور بچے اس کے گرد جمع ہو جاتے تھے۔" }) }
+        model.import(listOf(android.net.Uri.fromFile(long))); wait("the long book comes") { model.memory.imported.isNotEmpty() }; settle(); settle(); val u = model.memory.imported.first(); model.detail = null; model.editing = null; settle()
+        val far = app.bookworm.voice.tale(model.getApplication<android.app.Application>(), u).let { t -> t.place(t.parts - 1, kotlinx.coroutines.runBlocking { t.text(t.parts - 1).text.length } * 7 / 10) }; model.goOn(u); settle(); model.narrator.stop(); model.rememberHeard(u, far); model.openAt(u, 0); settle(); settle(); rule.onRoot().performTouchInput { click(center) }; settle(); shot("$p-listen-on-from")
+        rule.onAllNodes(hasText("Listen on from page", true) or hasContentDescription("Listen on from page", true))[0].performClick(); wait("it goes on") { n.now != null }; assertTrue("${n.now?.from} is near $far", kotlin.math.abs(n.now!!.from - far) < 400); assertEquals("ur", n.lang); settle(); settle(); shot("$p-stage-urdu"); model.narrator.stop(); settle(); assertFalse(model.stage)
+    }
+
+    /** The narrator's screen on a phone held sideways, with its subtitle settings. */
+    protected fun lying(p: String) {
+        settle(); val b = model.books.first { it.title == "Treasure Island" }; val n = voice(); model.open(b, null); settle(); settle()
+        rule.onRoot().performTouchInput { click(center) }; settle(); rule.onNodeWithText("Listen").performClick(); wait("it speaks") { n.now != null }; settle(); shot("$p-stage-day"); model.setNight(true); settle(); shot("$p-stage-night")
+        rule.onNodeWithContentDescription("Subtitles").performScrollTo().performClick(); settle(); shot("$p-stage-subtitles"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle()
+        for (t in listOf("Put the narrator’s screen away", "Pause")) rule.onNodeWithContentDescription(t).assertIsDisplayed(); n.stop(); settle()
+    }
+
+    /** The five parts of the settings, and a book being read aloud. */
+    protected fun audio(p: String) {
+               model.tab = Tab.Settings; settle(); for ((i, n) in listOf("Appearance", "Reading", "Narrator", "Backup and update", "About").withIndex()) { rule.onAllNodes(hasText(n) or hasContentDescription(n))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); assertEquals(i, model.settingsTab); shot("$p-set-$i") }
+        fun card(i: Int, name: String) { rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(i); settle(); shot("$p-set-$name") }
+        model.settingsTab = 2; settle(); listOf("voices", "reads", "subtitles", "music", "albums", "sounds", "letters").forEachIndexed { i, n -> card(i, n) }; model.setNight(true); card(2, "night"); model.setNight(false)
+        // no voice yet: the reader is asked to choose one
+        val b = model.books.first { it.title == "Treasure Island" }; model.open(b, null); settle(); settle(); rule.onRoot().performTouchInput { click(center) }; settle(); shot("$p-listen-off")
+        rule.onNodeWithText("Listen").performClick(); settle(); val end = System.currentTimeMillis() + 15_000; while (model.narrator.need == null && System.currentTimeMillis() < end) settle(); assertEquals(app.bookworm.voice.Need.AVoice("en"), model.narrator.need); assertTrue("the narrator's screen opens", model.stage); shot("$p-listen-need")
+        model.narrator.stop(); settle(); model.closeBook(); settle(); model.tab = Tab.Library; model.detail = b; shot("$p-page"); model.detail = null
+        // a file whose words a machine guessed badly
+        val zip = File(rule.activity.cacheDir, "Scan.epub"); java.util.zip.ZipOutputStream(zip.outputStream()).use { z -> fun put(f: String, t: String) { z.putNextEntry(java.util.zip.ZipEntry(f)); z.write(t.toByteArray()); z.closeEntry() }
+            put("META-INF/container.xml", "<container><rootfiles><rootfile full-path='a.opf'/></rootfiles></container>"); put("a.opf", "<package xmlns:dc='x'><metadata><dc:title>An old scan</dc:title><dc:identifier>Access URL: http://archive.org/details/an_old_scan</dc:identifier></metadata><manifest><item id='a' href='a.html'/><item id='b' href='b.html'/></manifest><spine><itemref idref='a'/><itemref idref='b'/></spine></package>"); for (x in listOf("a", "b")) put("$x.html", "<html><body><b>The text on this page is estimated to be only 3${if (x == "a") 2 else 6}.38% accurate</b><p>Wrods wihtout sesne on teh page.</p></body></html>") }
+        model.import(listOf(android.net.Uri.fromFile(zip))); settle(); settle(); val scan = model.memory.imported.first(); assertEquals("An old scan", scan.title); assertTrue(Importer.text(scan).none { "estimated" in it.body }); val found = Importer.scan(scan)!!; assertEquals(34, found.right); assertEquals("https://archive.org/details/an_old_scan", found.home); shot("$p-scan"); assertTrue(rule.onAllNodes(hasText("Find the PDF") or hasContentDescription("Find the PDF"), true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    protected fun walk(p: String) {
+        shot("$p-library")
+        val f = File(rule.activity.cacheDir, "The_Long_Walk.txt").apply { writeText((1..3).joinToString("\n\n") { c -> "Chapter $c\n\n" + (1..30).joinToString("\n\n") { "Line $it of the walk. " + "We went on along the river until the light began to fail and the hills turned blue. ".repeat(it % 4 + 1) } }) }
+        model.import(listOf(android.net.Uri.fromFile(f))); settle(); shot("$p-imported")
+        val b = model.memory.imported.first(); assertEquals("The Long Walk", b.title); model.detail = null; settle(); model.message = null
+        rule.onAllNodes(hasText("My books"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        rule.onNodeWithContentDescription("Pull out The Long Walk", useUnmergedTree = true).performClick(); shot("$p-popped")
+        rule.onNodeWithContentDescription("Open The Long Walk", useUnmergedTree = true).performClick(); settle()
+        assertEquals(b.id, model.reading?.id); shot("$p-read")
+        val before = model.memory.position[b.id]
+        rule.onRoot().performTouchInput { down(Offset(width * .95f, height * .9f)); moveTo(Offset(width * .8f, height * .8f)); moveTo(Offset(width * .55f, height * .68f)) }
+        shot("$p-fold")
+        rule.onRoot().performTouchInput { moveTo(Offset(width * .1f, height * .7f)); up() }; settle()
+        assertNotEquals(before, model.memory.position[b.id])
+        rule.onRoot().performTouchInput { click(center) }; shot("$p-controls")
+        rule.onNodeWithContentDescription("Close the book").performClick(); settle(); assertNull(model.reading)
+        model.setNight(true); shot("$p-night"); model.setNight(false)
+        model.books.filter { it.id != b.id }.let { l -> listOf(l[3], l[20], l[40], l[60], l[70]) }.forEachIndexed { i, x -> model.open(x, null); settle(); model.closeBook(); settle() }
+        assertEquals(6, model.sections[0].books.size); rule.onNodeWithContentDescription("Continue reading, Tap a book to carry on").assertIsDisplayed(); shot("$p-continue"); model.setNight(true)
+        for (t in listOf(Tab.Awards, Tab.Add, Tab.Settings)) { model.tab = t; shot("$p-${t.name}") }
+        model.setNight(false); shot("$p-reading-day"); model.detail = model.book("frank"); if (model.detail == null) model.detail = model.books[5]; shot("$p-detail"); model.detail = null
+        model.openAward = 3; shot("$p-award")
+    }
+
+    /** Dresses a sample in every way the editor offers, saves it, and checks that it lasts. */
+    protected fun studio(p: String) {
+        val b = model.books.first { it.id == "treasure" || it.title == "Treasure Island" }; model.detail = b; settle()
+        rule.onNodeWithText("Edit cover").performClick(); shot("$p-studio-picture")
+        fun tab(n: String) { rule.onNodeWithText(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        // the test library's own scrolling never ends on part-pixel positions, so press through the accessibility action
+        fun press(n: String) { rule.onNodeWithContentDescription(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        tab("Texture"); press("Leather"); rule.onNodeWithContentDescription("Texture size").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .1f, height / 2f)) }; settle()
+        tab("Colour"); press("Colour 1F4E79"); shot("$p-studio-colour")
+        tab("Title"); tab("Show"); press("Kingstone"); rule.onNodeWithContentDescription("Front cover", useUnmergedTree = true).performTouchInput { down(center); repeat(5) { moveBy(Offset(-width * .04f, height * .06f)) }; up() }; shot("$p-studio-title")
+        tab("Spine"); press("Belion Radego"); tab("Raised ribs"); press("Rose"); tab("Behind the title"); tab("Arabic"); press("Arabesque"); shot("$p-studio-patterns"); rule.onNodeWithContentDescription("Spine", useUnmergedTree = true).performTouchInput { down(center); repeat(5) { moveBy(Offset(0f, height * .05f)) }; up() }; settle(); shot("$p-studio-spine")
+        tab("Its own"); rule.onNodeWithContentDescription("Title on the spine").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("The Sea Cook")) }; settle(); tab("Add Robert Louis Stevenson"); shot("$p-studio-words")
+        tab("Patterns"); tab("French"); press("Damask"); tab("Top and bottom"); tab("Persian"); press("Palmettes"); shot("$p-studio-front")
+        tab("Corners"); press("Corner 13"); shot("$p-studio-corners")
+        tab("Elements"); press("Add compass"); shot("$p-studio-elements")
+        rule.onNodeWithContentDescription("Front cover", useUnmergedTree = true).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * .5f, height * .62f)); moveBy(androidx.compose.ui.geometry.Offset(0f, height * .1f)); up() }; settle()
+        rule.onNodeWithText("Save").performClick(); settle(); shot("$p-studio-saved")
+        val s = model.memory.covers.getValue(b.id); assertNull(model.editing)
+        assertEquals("leather", s.binding); assertEquals("personal/Kingstone.ttf", s.font); assertEquals("personal/Belion Radego.otf", s.sideFont); assertEquals("ribs", s.bands); assertEquals(listOf("The Sea Cook", "Robert Louis Stevenson", "Damask", "Palmettes"), listOf(s.sideTitle, s.sideNote, s.faceArt, s.faceBand)); assertNull(s.title?.takeIf { it == "The Sea Cook" }); assertEquals(listOf("Rose", "Rose", "Arabesque"), listOf(s.sideTop, s.sideLow, s.sideBack)); assertTrue("${s.titleX} ${s.titleY}", s.titleX in .28f..0.36f && s.titleY in .25f..0.45f); assertTrue("${s.sideY}", s.sideY > .8f); assertEquals(12, s.corner); assertEquals("Compass", s.extras.single().kind)
+        org.junit.Assert.assertTrue("texture got smaller: ${s.grain}", s.grain < .8f); org.junit.Assert.assertTrue("ornament moved: ${s.extras[0].y}", s.extras[0].y in .68f..0.76f)
+        assertEquals(s, app.bookworm.data.CoverStyle.parse(org.json.JSONObject(s.json().toString())))
+        model.detail = null; settle(); shot("$p-studio-shelf")
+    }
+
+    /** Under a finger the glass must stay pressed, and it must ring after the finger is gone. */
+    protected fun soft() {
+        settle(); val clock = rule.mainClock; clock.autoAdvance = false; val v = rule.activity.window.decorView
+        fun look(node: SemanticsNodeInteraction): Int { val r = node.fetchSemanticsNode().boundsInRoot; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); android.view.PixelCopy.request(rule.activity.window, b, {}, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); var h = 0; for (y in r.top.toInt() - 8 until r.bottom.toInt() + 8 step 2) for (x in r.left.toInt() - 8 until r.right.toInt() + 8 step 2) if (x in 0 until b.width && y in 0 until b.height) h = h * 31 + b.getPixel(x, y); return h }
+        fun run(ms: Long) { clock.advanceTimeBy(ms); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        for (node in listOf(rule.onNodeWithContentDescription("Dark theme"), rule.onNodeWithText("Awards"), rule.onAllNodes(hasText("Novels"))[0])) {
+            run(2000); val rest = look(node); run(400); assertEquals("still when left alone", rest, look(node))
+            node.performTouchInput { down(center) }; run(1500); assertNotEquals("stays pressed", rest, look(node)); node.performTouchInput { cancel() }; run(90); val a = look(node); run(60); assertNotEquals("rings after", a, look(node)); run(3000); assertEquals("comes to rest", rest, look(node))
+        }
+        clock.autoAdvance = true
+    }
+
+    /** Hold a word, look it up, highlight it, find both again in the history, and put a backup back. */
+    protected fun words(p: String) {
+        val f = File(rule.activity.cacheDir, "River.txt").apply { writeText("Chapter 1\n\n" + (1..60).joinToString("\n\n") { "The melancholy captain walked slowly towards the distant harbour, and the mice ran before him under a silver sky." }) }
+        model.import(listOf(android.net.Uri.fromFile(f))); settle(); model.detail = null; model.message = null; val b = model.memory.imported.first(); model.open(b); settle(); settle()
+        fun hold(x: Float, y: Float, drag: Float = 0f) { rule.onRoot().performTouchInput { down(Offset(width * x, height * y)) }; Thread.sleep(700); rule.mainClock.advanceTimeBy(700); settle(); rule.onRoot().performTouchInput { if (drag > 0) moveBy(Offset(width * drag, 0f)); up() }; settle() }
+        hold(if (p == "phone") .4f else .2f, .42f); shot("$p-word"); rule.onNodeWithContentDescription("Dictionary").performClick(); settle(); shot("$p-meaning"); assertEquals(1, model.memory.words.size)
+        rule.onNodeWithContentDescription("Close the dictionary").performClick(); settle(); rule.onNodeWithContentDescription("Close the dictionary").assertDoesNotExist()
+        hold(if (p == "phone") .3f else .15f, .55f, .15f); rule.onNodeWithContentDescription("Highlight in green").performClick(); shot("$p-highlight"); val h = model.memory.highlights.getValue(b.id).single(); assertTrue(h.text, ' ' in h.text)
+        rule.onRoot().performTouchInput { click(Offset(width * (if (p == "phone") .34f else .17f), height * .55f)) }; settle(); rule.onNodeWithContentDescription("Green highlight, chosen").assertExists(); rule.onNodeWithContentDescription("Highlight in pink").performClick(); settle(); assertEquals(3, model.memory.highlights.getValue(b.id).single().color)
+        model.settings { it.copy(darkPages = true) }; settle(); hold(if (p == "phone") .4f else .2f, .42f); rule.onNodeWithContentDescription("Dictionary").performClick(); shot("$p-meaning-dark"); model.settings { it.copy(darkPages = false) }; settle()
+        model.readFor(b, 600); model.closeBook(); settle(); model.place = Place.History; shot("$p-history"); assertTrue(model.memory.visits.single().seconds >= 600)
+        rule.onAllNodes(hasText("Highlights"))[0].performClick(); shot("$p-history-highlights"); rule.onAllNodes(hasText("Words"))[0].performClick(); settle(); rule.onNodeWithContentDescription("Look up ${model.memory.words[0]}").performClick(); shot("$p-history-word")
+        rule.onNodeWithContentDescription("Close the dictionary").performClick(); settle(); model.place = null; model.tab = Tab.Settings; shot("$p-settings")
+        model.saveNow(); settle(); Thread.sleep(300); settle(); val before = model.memory; assertEquals(1, model.backups.size); model.forget(); settle(); model.restore(model.backups[0]); settle(); Thread.sleep(300); settle(); assertEquals(before.highlights, model.memory.highlights); assertEquals(before.position, model.memory.position); assertEquals(before.imported.filter { File(it.filePath ?: "").exists() }, model.memory.imported); assertTrue(b in model.memory.imported); model.place = null; shot("$p-message")
+    }
+
+    /** A book that opens from the right: on the shelf, on its page, in the reader and in the editor. */
+    protected fun right(p: String) {
+        val b = model.books.first { it.id == "ghalib" }; settle(); 
+        rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Arabic, Urdu and Persian")); settle(); rule.onAllNodes(hasText("Arabic, Urdu and Persian"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); shot("$p-right-shelf")
+        val pull = rule.onNodeWithContentDescription("Pull out ${b.title}", useUnmergedTree = true); val was = pull.fetchSemanticsNode().boundsInRoot; rule.mainClock.autoAdvance = false; pull.performClick(); rule.mainClock.advanceTimeBy(560); shot("$p-right-half"); rule.mainClock.autoAdvance = true; shot("$p-right-popped")
+        assertTrue(rule.onNodeWithContentDescription("Open ${b.title}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width > was.width * 2)
+        model.detail = b; shot("$p-right-page"); assertTrue(b.rtl); rule.onNodeWithContentDescription("Opens from the right").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); assertFalse(model.book(b.id)!!.rtl); model.openFrom(b, true); settle()
+        rule.onNodeWithText("Edit cover").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); for (n in listOf("Title", "Spine")) { rule.onNodeWithText(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }; rule.onNodeWithText("Corners").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); rule.onNodeWithContentDescription("Corner 13").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("$p-right-studio"); model.editing = null; model.detail = null; settle()
+        val text = (1..60).joinToString("\n\n") { "وہ لڑکا دریا کے کنارے چلتا رہا یہاں تک کہ سورج پہاڑوں کے پیچھے ڈوب گیا اور پھر گھر لوٹ آیا۔ شام کی ہوا میں پھولوں کی خوشبو تھی۔" }
+        val f = File(rule.activity.cacheDir, "دریا کے کنارے.txt").apply { writeText(text) }; model.import(listOf(android.net.Uri.fromFile(f))); settle(); model.detail = null; model.message = null; val m = model.memory.imported.first(); assertTrue(m.rtl); model.open(m); settle(); settle(); shot("$p-right-read"); val at = { model.memory.position[m.id] ?: 0 }; val start = at()
+        // the left edge goes on, the right edge goes back
+        rule.onRoot().performTouchInput { down(Offset(width * .05f, height * .9f)); moveTo(Offset(width * .2f, height * .8f)); moveTo(Offset(width * .45f, height * .68f)) }; shot("$p-right-fold"); rule.onRoot().performTouchInput { moveTo(Offset(width * .9f, height * .7f)); up() }; settle(); val second = at(); assertTrue("$start $second", second > start)
+        rule.onRoot().performTouchInput { click(Offset(width * .08f, height * .5f)) }; settle(); settle(); val third = at(); assertTrue(third > second); rule.onRoot().performTouchInput { click(Offset(width * .92f, height * .5f)) }; settle(); settle(); assertEquals(second, at())
+        rule.onRoot().performTouchInput { down(Offset(width * .8f, height * .4f)) }; Thread.sleep(700); rule.mainClock.advanceTimeBy(700); settle(); rule.onRoot().performTouchInput { up() }; shot("$p-right-word"); rule.onNodeWithContentDescription("Highlight in green").performClick(); shot("$p-right-marked"); assertEquals(1, model.memory.highlights.getValue(m.id).size)
+        model.settings { it.copy(hand = 3) }; settle(); settle(); rule.onRoot().performTouchInput { click(center) }; shot("$p-right-controls"); rule.onNodeWithContentDescription("Close the book").performClick(); settle(); assertNull(model.reading)
+    }
+
+    private fun act(n: SemanticsNodeInteraction) { n.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+    private fun box(n: String, i: Int = 0) = rule.onAllNodesWithContentDescription(n, useUnmergedTree = true)[i].fetchSemanticsNode().boundsInRoot
+    /** Books can be pulled out, held and moved, and what stands between them can be lit, swapped and slid along. */
+    protected fun shelves(p: String) {
+        settle(); val shelf = model.sections.first { it.key == "Mine" }; val (a, b, c) = shelf.books.take(3); fun name(x: Book) = "Pull out ${x.title}"
+        // ---- a book comes out without pushing its neighbours ----
+        val left = box(name(a)); val right = box(name(c)); val mine = box(name(b)); rule.mainClock.autoAdvance = false; rule.onNodeWithContentDescription(name(b), useUnmergedTree = true).performClick(); rule.mainClock.advanceTimeBy(330); shot("$p-out"); rule.mainClock.advanceTimeBy(180); shot("$p-turning"); rule.mainClock.autoAdvance = true; shot("$p-turned")
+        assertEquals(left, box(name(a))); assertEquals(right, box(name(c))); val open = box("Open ${b.title}"); assertTrue("$open $mine", open.width > mine.width * 1.8f); assertTrue("$open", open.left >= 0 && open.right <= rule.activity.window.decorView.width)
+        rule.activity.onBackPressedDispatcher.onBackPressed(); settle(); assertEquals(mine, box(name(b)))
+        // ---- pushing one shelf leaves the others where they are ----
+        val kept = model.books; model.fill(shelf.books.map { it.copy(genre = "Mine", pages = 1400) } + (0..2).flatMap { n -> kept.map { if (it.genre == "Novels") (if (n == 0) it else it.copy(id = it.id + n, title = it.title + n, genre = "Mine")) else it.copy(id = it.id + "-$n", title = it.title + " $n", genre = "Mine", pages = 1400) } }); settle()
+        val other = model.sections.first { it.key == "Novels" }.books[0]; act(rule.onAllNodes(hasText("My books"))[0]); fun there() = rule.onAllNodesWithContentDescription(name(other), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+        val was = there(); val from = box(name(a)); val third = box(name(c))
+        rule.onNodeWithContentDescription(name(a), useUnmergedTree = true).performTouchInput { down(center); repeat(8) { moveBy(Offset(-14f, 0f)); advanceEventTime(30) }; advanceEventTime(300); up() }; settle(); assertTrue("$third ${box(name(c))}", box(name(c)).right < third.right - 40); assertEquals(third.top, box(name(c)).top); assertEquals(was, there()); assertNotNull(was)
+        rule.onNodeWithContentDescription(name(b), useUnmergedTree = true).performTouchInput { swipeRight(0f, 1200f, 300) }; settle(); assertEquals(from, box(name(a))); model.fill(kept.filter { x -> x.genre != "Mine" || shelf.books.take(6).any { it.id == x.id } }); settle()
+        // ---- ornaments ----
+        model.arrange("Mine", listOf(Thing(0, "tulips", 1), Thing(1, "lamp", 3), Thing(2, "vase", 4))); settle(); shot("$p-things"); val lamp = rule.onAllNodesWithContentDescription("Mushroom lamp")[0]; fun thing(i: Int) = model.things("Mine").first { it.id == i }
+        lamp.performClick(); settle(); assertTrue(thing(1).lit); shot("$p-lit"); model.setNight(true); settle(); shot("$p-lit-night"); model.settings { it.copy(dim = true, dark = 1) }; shot("$p-lit-black"); model.settings { it.copy(dim = false, dark = 0) }; model.setNight(false); lamp.performClick(); settle(); assertFalse(thing(1).lit); assertNull(model.held)
+        fun drag(i: String, by: Float) { val n = rule.onAllNodesWithContentDescription(i)[0]; n.performTouchInput { down(center) }; Thread.sleep(20); rule.mainClock.advanceTimeBy(560); org.robolectric.shadows.ShadowLooper.idleMainLooper(); repeat(10) { rule.onRoot().performTouchInput { moveBy(Offset(by / 10, 0f)) }; rule.mainClock.advanceTimeBy(32) }; if (by > 0) shot("$p-sliding"); rule.onRoot().performTouchInput { up() }; settle() }
+        val step = box("Mushroom lamp"); drag("Tulips", step.right - box("Tulips").left); assertTrue("${thing(0)}", thing(0).at > 1); assertNull(model.held); val then = thing(0).at; drag("Tulips", -rule.density.density * 400); assertTrue("${thing(0)}", thing(0).at < then)
+        rule.onAllNodesWithContentDescription("Mushroom lamp")[0].performTouchInput { longClick(center, 1200) }; settle(); assertEquals(Held.Piece("Mine", 1), model.held); shot("$p-ornaments"); act(rule.onNodeWithText("Plants")); shot("$p-plants"); act(rule.onAllNodesWithContentDescription("Cactus").onLast()); assertEquals("cactus", thing(1).kind); assertNull(model.held); shot("$p-swapped")
+        model.held = Held.Piece("Mine", 1); settle(); act(rule.onNodeWithContentDescription("Add another")); act(rule.onNodeWithText("Clocks")); act(rule.onAllNodesWithContentDescription("Alarm clock").onLast()); assertEquals(4, model.things("Mine").size); shot("$p-clock"); model.held = Held.Piece("Mine", 2); settle(); act(rule.onNodeWithContentDescription("Remove")); assertEquals(3, model.things("Mine").size)
+        // ---- a held book ----
+        model.arrange("Mine", emptyList()); settle(); rule.onNodeWithContentDescription(name(b), useUnmergedTree = true).performTouchInput { longClick() }; settle(); assertEquals(Held.Volume(b.id), model.held); model.message = null; shot("$p-held"); act(rule.onNodeWithContentDescription("Poetry")); assertEquals("Poetry", model.memory.homes[b.id]); assertTrue(model.sections.first { it.key == "Poetry" }.books.any { it.id == b.id })
+        model.held = Held.Volume(c.id); settle(); act(rule.onNodeWithContentDescription("New section")); rule.onNodeWithContentDescription("Name of the new section").performTextInput("Night reading"); settle(); shot("$p-naming"); act(rule.onNodeWithText("Move it there")); assertTrue(model.sections.any { it.name == "Night reading" && it.books.single().id == c.id })
+        model.held = Held.Volume(a.id); settle(); act(rule.onNodeWithContentDescription("Delete")); shot("$p-delete"); act(rule.onNodeWithText("Delete")); assertNull(model.book(a.id)); assertNull(model.held); settle(); assertFalse(File(a.filePath!!).exists())
+        model.held = Held.Volume(b.id); settle(); act(rule.onNodeWithContentDescription("Edit cover")); assertEquals(b.id, model.editing?.id); model.editing = null
+        // ---- another picture on the front ----
+        val pic = File(rule.activity.cacheDir, "me.png"); pic.outputStream().use { o -> Bitmap.createBitmap(700, 500, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 700f, 500f, 0xFFFF5A3C.toInt(), 0xFF3C5AFF.toInt(), android.graphics.Shader.TileMode.CLAMP) }) }.compress(Bitmap.CompressFormat.PNG, 100, o) }
+        model.coverPhoto(b, android.net.Uri.fromFile(pic)); settle(); assertTrue(File(model.memory.covers.getValue(b.id).photo!!).exists()); model.dress(b, model.memory.covers.getValue(b.id).copy(binding = "hide")); model.editing = model.book(b.id); settle(); act(rule.onNodeWithText("Texture")); shot("$p-photo-cover"); model.editing = null
+        // ---- walls ----
+        model.tab = Tab.Library; model.message = null
+        // whatever colour the buttons have, the wall is the same pale grey by day and black at night
+        fun wall(name: String): Int { shot(name); val v = rule.activity.window.decorView; val pic = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); android.view.PixelCopy.request(rule.activity.window, pic, {}, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); return pic.getPixel(3, 3) }
+        for (i in app.bookworm.ui.DAYS.indices) { model.setNight(false); model.settings { it.copy(day = i) }; assertEquals(0xFFE8E9EB.toInt(), wall("$p-day-$i")) }; for (i in app.bookworm.ui.NIGHTS.indices) { model.setNight(true); model.settings { it.copy(dark = i) }; assertEquals(android.graphics.Color.BLACK, wall("$p-night-$i")) }
+        model.setNight(false); model.settings { it.copy(day = 0, dark = 0) }
+    }
+
+    /** Shelves fill the screen, nothing goes up or down, books come before ornaments, and too many books for a shelf lie in piles. */
+    protected fun rows(p: String, rows: Int) {
+        val all = testBooks(model.getApplication<android.app.Application>()); fun seen() = rule.onAllNodes(hasContentDescription("Pull out ", true), true).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() to it.boundsInRoot }.filter { it.second.width > 0 && it.second.height > 0 }
+        fun feet() = seen().map { it.second.bottom }.distinct()
+        fun near(n: String) { if (rule.onAllNodes(hasText(n)).fetchSemanticsNodes().isEmpty()) { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(n)); settle() } }
+        model.forget(); model.fill(emptyList()); shot("$p-rows-none"); rule.onAllNodes(hasText("Add your books"))[0].assertIsDisplayed()
+        model.fill(all.take(3).map { it.copy(genre = "Mine") }); settle(); shot("$p-rows-few"); assertEquals(3, seen().size)
+        model.fill(all); settle(); shot("$p-rows-many"); model.setNight(true); shot("$p-rows-many-night"); model.setNight(false)
+        // nothing on this page scrolls up or down
+        val was = seen().toMap(); rule.onRoot().performTouchInput { swipeUp(height * .8f, height * .3f, 200) }; settle(); val now = seen().toMap(); for ((k, b) in was) assertEquals(k, b.top, now.getValue(k).top, .5f)
+        // a screenful to the side, and back again with its name
+        near("Arabic, Urdu and Persian"); rule.onAllNodes(hasText("Arabic, Urdu and Persian"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); shot("$p-rows-next"); near("My books"); rule.onAllNodes(hasText("My books"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        // every book on one shelf: some of them lie down, and no ornament is left standing there
+        all.forEach { model.moveTo(it, "Mine") }; settle(); model.message = null; shot("$p-rows-full"); val flat = seen().filter { it.second.width > it.second.height * 1.5f }; assertTrue("${flat.size}", flat.size >= 4)
+        // one from the middle of a pile comes out, stands up, turns, opens, and goes back
+        val pick = flat.sortedByDescending { it.second.bottom }.filter { it.second.left > 0 && it.second.right < rule.activity.window.decorView.width }.let { l -> l.groupBy { f -> (f.second.center.x / 60).toInt() }.values.maxBy { it.size }[2] }; val title = pick.first.removePrefix("Pull out ")
+        rule.mainClock.autoAdvance = false; rule.onAllNodesWithContentDescription(pick.first, useUnmergedTree = true)[0].performClick(); rule.mainClock.advanceTimeBy(230); shot("$p-pile-1"); rule.mainClock.advanceTimeBy(130); shot("$p-pile-2"); rule.mainClock.advanceTimeBy(130); shot("$p-pile-3"); rule.mainClock.autoAdvance = true; shot("$p-pile-4")
+        val open = rule.onAllNodesWithContentDescription("Open $title", useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot; assertTrue("$open", open.height > open.width && open.left >= 0 && open.right <= rule.activity.window.decorView.width)
+        rule.activity.onBackPressedDispatcher.onBackPressed(); settle(); assertEquals(pick.second, seen().first { it.first == pick.first }.second)
+    }
+
+    /** A new app says hello, once, and has no books in it. */
+    protected fun hello(p: String) {
+        model.forget(); model.fill(emptyList()); model.settings { it.copy(met = false) }; shot("$p-hello-1"); act(rule.onAllNodesWithContentDescription("Mushroom lamp")[0]); shot("$p-hello-lit"); act(rule.onNodeWithText("Start")); shot("$p-hello-2"); act(rule.onNodeWithText("Next")); shot("$p-hello-3"); act(rule.onNodeWithText("I'll do it later"))
+        assertTrue(model.memory.settings.met); Thread.sleep(700); settle(); rule.onNodeWithText("Start").assertDoesNotExist(); assertTrue(model.books.isEmpty()); rule.onNodeWithText("Add your books").assertExists(); shot("$p-empty"); model.setNight(true); model.tab = Tab.Add; shot("$p-empty-add")
+    }
+
+    /** The room in its other colours. */
+    protected fun colours(p: String) {
+        for (i in 1..6) { model.settings { it.copy(day = i) }; shot("$p-day-$i") }
+        model.setNight(true); for (i in 1..6) { model.settings { it.copy(dark = i) }; shot("$p-dark-$i") }
+        model.settings { it.copy(dim = true, dark = 1) }; shot("$p-black"); model.detail = model.books.first { it.title == "Treasure Island" }; shot("$p-black-detail"); model.detail = null; model.tab = Tab.Settings; shot("$p-black-settings"); model.setNight(false); model.settings { it.copy(day = 1) }; shot("$p-lilac-settings"); model.tab = Tab.Library
+        // the light under the shelves
+        model.settings { it.copy(dim = false, dark = 0) }; model.setNight(true); model.tab = Tab.Library; for ((n, c) in listOf("purple" to 0xFFA468FF, "blue" to 0xFF4C7DFF, "red" to 0xFFFF4A3D, "green" to 0xFF57E07A)) { model.settings { it.copy(strip = c.toInt()) }; shot("$p-strip-$n") }; model.settings { it.copy(strip = 0xFFFF8A2B.toInt(), power = .3f) }; shot("$p-strip-low"); model.settings { it.copy(power = 1.6f) }; shot("$p-strip-high"); model.settings { it.copy(power = 0f) }; shot("$p-strip-off")
+        model.settings { it.copy(strip = null, power = 1f) }; model.tab = Tab.Settings; model.settingsTab = 0; settle(); fun act(n: String) { rule.onNodeWithContentDescription(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle(); act("Purple light"); assertEquals(0xFFA468FF.toInt(), model.memory.settings.strip); shot("$p-strip-set"); act("A colour of your own"); rule.onNodeWithContentDescription("Shade").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(120f) }; settle(); shot("$p-strip-own"); assertNotEquals(0xFFA468FF.toInt(), model.memory.settings.strip); act("White light"); assertNull(model.memory.settings.strip); model.setNight(false); model.tab = Tab.Library
+        model.settings { it.copy(day = 0) }; shot("$p-day-0")
+    }
+
+    /** Films the glass in motion, frame by frame on the app's own clock. Only when asked: FILM=1. */
+    protected fun film(p: String) {
+        val dir = System.getProperty("shots") ?: return; if (System.getenv("FILM") == null) return
+        settle(); val clock = rule.mainClock; clock.autoAdvance = false; var n = 0; val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); File(dir, "film-$p").mkdirs()
+        fun roll(frames: Int, each: (Int) -> Unit = {}) = repeat(frames) { i -> each(i); clock.advanceTimeBy(32); org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            android.view.PixelCopy.request(rule.activity.window, b, {}, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); File(dir, "film-$p/%04d.jpg".format(n++)).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        roll(6); val sw = rule.onNodeWithContentDescription("Dark theme"); sw.performTouchInput { down(center) }; roll(5); sw.performTouchInput { up() }; roll(38)
+        val bar = { x: Float, y: Float -> androidx.compose.ui.geometry.Offset(x, y) }; val w = v.width.toFloat(); val h = v.height.toFloat(); val y = if (p == "phone") h - 52 * rule.density.density else 40 * rule.density.density; val pill = minOf(w - 24 * rule.density.density, (if (p == "phone") 400 else 560) * rule.density.density); val x0 = (w - pill) / 2
+        fun tab(i: Float) = bar(x0 + pill * (i + .5f) / 4, y)
+        rule.onRoot().performTouchInput { down(tab(0f)) }; roll(4); roll(16) { i -> rule.onRoot().performTouchInput { moveTo(tab(3f * i / 15)) } }; roll(10) { i -> rule.onRoot().performTouchInput { moveTo(tab(3f - 2f * i / 9)) } }; rule.onRoot().performTouchInput { up() }; roll(34)
+        rule.onRoot().performTouchInput { down(tab(0f)); up() }; roll(34)
+        // a lamp, a book, one shelf along, and all of them up
+        model.arrange("Mine", listOf(Thing(0, "tulips", 1), Thing(1, "lamp", 4))); roll(14); rule.onAllNodesWithContentDescription("Mushroom lamp")[0].performClick(); roll(26)
+        val one = model.sections.first { it.key == "Mine" }.books[2]; rule.onNodeWithContentDescription("Pull out ${one.title}", useUnmergedTree = true).performClick(); roll(2); repeat(8) { Thread.sleep(40); org.robolectric.shadows.ShadowLooper.idleMainLooper() }; roll(44); rule.activity.onBackPressedDispatcher.onBackPressed(); roll(28)
+        val hand = Offset(w * .7f, h * .32f); rule.onRoot().performTouchInput { down(hand) }; roll(12) { i -> rule.onRoot().performTouchInput { moveTo(hand - Offset(w * .045f * (i + 1), 0f)) } }; rule.onRoot().performTouchInput { up() }; roll(26)
+        val low = Offset(w * .5f, h * .7f); rule.onRoot().performTouchInput { down(low) }; roll(10) { i -> rule.onRoot().performTouchInput { moveTo(low - Offset(0f, h * .04f * (i + 1))) } }; rule.onRoot().performTouchInput { up() }; roll(40)
+        model.detail = model.books.first { it.title == "Treasure Island" }; roll(36)
+        rule.onNodeWithText("Edit cover").performTouchInput { down(center) }; roll(5); rule.onNodeWithText("Edit cover").performTouchInput { up() }; roll(40)
+        model.editing = null; model.detail = null; roll(8); model.openAward = 223; roll(40); model.openAward = null; roll(6)
+        // a book that opens from the right, then a held word
+        val g = model.books.first { it.id == "ghalib" }
+        fun warm() { repeat(8) { Thread.sleep(60); org.robolectric.shadows.ShadowLooper.idleMainLooper() } }
+        model.open(g, null); roll(2); warm(); roll(4); warm(); roll(50)
+        model.closeBook(); val f = File(rule.activity.cacheDir, "River.txt").apply { writeText((1..40).joinToString("\n\n") { "The melancholy captain walked slowly towards the distant harbour, and the mice ran before him under a silver sky." }) }; model.import(listOf(android.net.Uri.fromFile(f))); clock.autoAdvance = true; settle(); model.detail = null; model.message = null; model.open(model.memory.imported.first()); settle(); settle(); clock.autoAdvance = false
+        rule.onRoot().performTouchInput { down(Offset(width * .4f, height * .55f)) }; roll(4); Thread.sleep(600); clock.advanceTimeBy(600); roll(4); rule.onRoot().performTouchInput { up() }; roll(24); rule.onNodeWithContentDescription("Dictionary").performClick(); roll(44); rule.onNodeWithContentDescription("Close the dictionary").performClick(); roll(12)
+        rule.onRoot().performTouchInput { down(Offset(width * .95f, height * .9f)) }; roll(16) { i -> rule.onRoot().performTouchInput { moveTo(Offset(width * (.95f - .055f * i), height * (.9f - .012f * i))) } }; rule.onRoot().performTouchInput { up() }; roll(24)
+        model.closeBook(); model.message = null; roll(8); model.setNight(true); roll(16); for (i in 1..3) { model.settings { it.copy(dark = i) }; roll(14) }; model.settings { it.copy(dim = true, dark = 1) }; roll(24); clock.autoAdvance = true
+    }
+
+    /** Every font writes every character, borrowing what a trial font leaves out. */
+    protected fun fonts0() {
+        val f = model.fonts; org.junit.Assert.assertTrue(f.all().size >= 15)
+        assertEquals(emptySet<Char>(), f.missing("crimson").filter { it in "Treasure Island 1883, Moby-Dick" }.toSet()); org.junit.Assert.assertTrue(f.missing("personal/Belion Radego.otf").containsAll("1883".toSet())); org.junit.Assert.assertFalse('T' in f.missing("personal/Belion Radego.otf"))
+        val pictures = app.bookworm.ui.Pictures(rule.activity); val b = model.books.first { it.title == "Treasure Island" }.copy(title = "Moby-Dick’s 1883"); val out = Bitmap.createBitmap(220 * 5, 330 * 5, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(out)
+        f.all().forEachIndexed { i, x -> c.drawBitmap(pictures.cover(b, 210, 320, 0, app.bookworm.data.CoverStyle(binding = app.bookworm.ui.MATERIALS[i % 18].first, title = "Moby-Dick’s 1883", font = x.id, corner = i % 16, extras = listOf(app.bookworm.data.Extra(app.bookworm.ui.ORNAMENTS.keys.toList()[i % 12])))), 220f * (i % 5), 330f * (i / 5), null) }
+        System.getProperty("shots")?.let { d -> File(d, "covers.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+}

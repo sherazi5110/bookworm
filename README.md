@@ -1,0 +1,27 @@
+# Bookworm
+
+A book reader for Android phones and tablets: a glass library with solid books, pages that turn like paper, and a narrator that reads aloud.
+
+- Reads PDF, EPUB, comics, text and more
+- Natural voices on the device, in 28 languages, downloaded when wanted
+- A narrator's screen with subtitles, and music behind the voice
+- Reads scanned Urdu, Persian and Arabic pages
+- Covers, spines and shelves to dress as you like
+- Dictionary, highlights, awards and backup, all on the device
+
+## Build
+
+Android SDK 36 and JDK 17 or newer:
+
+    ./gradlew :app:assembleRelease
+    ./gradlew :app:testDebugUnitTest
+
+The app is in `app/build/outputs/apk/release/`.
+
+## What is not here
+
+The signing key, and a few cover fonts that are for personal use only. The app builds and runs without them: put your own fonts in `app/src/main/assets/personal-fonts`, and a key in `app/test-key.jks`. The tests that look at those fonts need them.
+
+The voices are in [bookworm-voices](https://github.com/sherazi5110/bookworm-voices).
+
+Licences of what the app uses are in `app/src/main/assets/*-licences.txt`.

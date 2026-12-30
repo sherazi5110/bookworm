@@ -1,0 +1,16 @@
+VOICES
+The voices are downloaded from their makers' pages when you ask for them.
+Storytellers: Supertonic 3 by Supertone, OpenRAIL-M licence.
+Heart and friends: Kokoro 82M by hexgrad, Apache License 2.0.
+Khadijah and Musa: Matcha-TTS Persian voices from the k2-fsa project, CC0.
+Zara and Ahsan: Matcha-TTS Urdu voices by Ahsan Talal, Apache License 2.0.
+Vocos vocoder by BSC-LT, Apache License 2.0.
+The voice engine is sherpa-onnx by the k2-fsa project (Apache License 2.0) with ONNX Runtime by Microsoft (MIT licence). How letters sound comes from espeak-ng (GNU General Public License 3).
+
+READING PICTURES AND PDF
+Tesseract OCR and its letter files, Apache License 2.0, through Tesseract4Android. Leptonica, BSD 2-clause licence. PdfBox-Android, Apache License 2.0.
+Letters for Urdu, Persian and Arabic: pg-ocr by loay on Hugging Face, Apache License 2.0, run with ONNX Runtime by Microsoft (MIT licence).
+
+MUSIC
+Composed for Bookworm and played with the FluidR3 GM sound font by Frank Wen (MIT licence).
+The music to download comes from FreePD.com and is dedicated to the public domain (CC0). Each piece and its maker are listed in Settings, Narrator, More music.

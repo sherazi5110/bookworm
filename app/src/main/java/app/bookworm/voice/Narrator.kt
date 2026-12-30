@@ -1,0 +1,226 @@
+package app.bookworm.voice
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.RectF
+import android.media.*
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.bookworm.data.Book
+import app.bookworm.data.Settings
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+
+/** What is being said now: from place [from] to [to] in the book (or on [page], for drawn pages, with boxes), lasting [seconds]. */
+data class Saying(val part: Int, val from: Int, val to: Int, val page: Int, val boxes: List<Pair<Int, RectF>>, val seconds: Float, val words: List<Spoken> = emptyList())
+
+/** What has to be fetched before a book can be read aloud. */
+sealed interface Need { val lang: String; data class AVoice(override val lang: String) : Need; data class Letters(override val lang: String) : Need; /** The pages are pictures and nothing says what language they are in. */ data class Tongue(override val lang: String) : Need }
+
+/** Where speech goes: a line of sound that can be paused, slowed and emptied. */
+interface Outlet {
+    fun open(rate: Int); fun write(b: ShortArray, from: Int, n: Int): Int
+    /** How many samples have been heard since [open] or [empty]. */
+    val heard: Long
+    fun pause(); fun play(); fun empty(); fun close(); fun pace(speed: Float, tone: Float)
+    /** From 0 to 1. */
+    fun loud(v: Float) {}
+}
+
+private class Loudspeaker : Outlet {
+    private var t: AudioTrack? = null; private var rate = 0; private var speed = 1f; private var tone = 1f; private var loud = 1f
+    override fun open(rate: Int) {
+        if (t != null && this.rate == rate) return; close(); this.rate = rate
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        t = AudioTrack.Builder().setAudioAttributes(ATTRIBUTES).setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min * 2, rate * 2 * 2 / 5)).build()
+        pace(speed, tone); t?.play()
+    }
+    override fun write(b: ShortArray, from: Int, n: Int) = t?.write(b, from, n) ?: -1
+    override val heard get() = (t?.playbackHeadPosition ?: 0).toLong() and 0xFFFFFFFFL
+    override fun pause() { try { t?.pause() } catch (_: IllegalStateException) {} }
+    override fun play() { try { t?.play() } catch (_: IllegalStateException) {} }
+    override fun empty() { val r = rate; close(); if (r > 0) open(r) }
+    override fun close() { t?.let { try { it.pause(); it.flush() } catch (_: IllegalStateException) {}; it.release() }; t = null; rate = 0 }
+    override fun pace(speed: Float, tone: Float) { this.speed = speed; this.tone = tone; try { t?.playbackParams = PlaybackParams().setSpeed(speed).setPitch(tone).setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT) } catch (_: RuntimeException) {} }
+    override fun loud(v: Float) { loud = v; try { t?.setVolume(v) } catch (_: IllegalStateException) {} }
+}
+
+val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+/** What the narrator tells the rest of the app. */
+interface Listener { /** [within] is how far into its part of the book the sentence begins. */ fun heard(book: Book, position: Int, within: Int, done: Float, letters: Int); fun listened(book: Book, seconds: Int); fun ended(book: Book) }
+
+/**
+ * Reads a book aloud. Sentences are made a little ahead of the one being heard, so that there is never a gap between them;
+ * the pauses between them are the narrator's own.
+ */
+class Narrator(private val context: Context, val voices: Voices, private val scope: CoroutineScope, private val settings: () -> Settings, private val engine: Engine = Engines(context, voices), private val outlet: Outlet = Loudspeaker(), private val open: (Context, Book) -> Tale = ::tale) {
+    var book by mutableStateOf<Book?>(null); private set
+    var playing by mutableStateOf(false); private set
+    /** The first sentence is still being made. */
+    var waiting by mutableStateOf(false); private set
+    var now by mutableStateOf<Saying?>(null); private set
+    var problem by mutableStateOf<String?>(null)
+    var need by mutableStateOf<Need?>(null)
+    var lang by mutableStateOf("en"); private set
+    var voice by mutableStateOf<Voice?>(null); private set
+    var mood by mutableStateOf(Mood.Calm); private set
+    /** When to fall silent, in this clock's milliseconds; [CHAPTER] for the end of the chapter. */
+    var sleep by mutableStateOf<Long?>(null)
+    /** Which voice is saying its sample line. */
+    var trying by mutableStateOf<String?>(null); private set
+    var listener: Listener? = null
+    /** Whether the language of the book is known. */
+    private var sure = true
+    var tongue: (Book) -> String? = { null }; var about: (Book) -> String = { "" }; var tune: (Book) -> String? = { null }
+
+    val music = Music(context, scope) { m -> TRACKS[m].orEmpty().map { voices.at(it.part) to it.gain }.filter { it.first.isFile } }; private var tale: Tale? = null; private var job: Job? = null; private var at = 0 to 0; private val paused = MutableStateFlow(false)
+    @OptIn(ExperimentalCoroutinesApi::class) private val work = Dispatchers.Default.limitedParallelism(1)
+
+    // ---- which voice ----
+    fun best(l: String): Voice? { val chosen = settings().voices[l]; if (chosen == DEVICE) return DEVICE_VOICE; val fit = VOICES.filter { l in it.langs && voices.has(it) }; return fit.firstOrNull { it.id == chosen } ?: fit.firstOrNull() }
+
+    // ---- starting and stopping ----
+    /** Starts at [position]; with [within], at the sentence around that letter of the part. */
+    fun start(b: Book, position: Int, within: Int? = null) {
+        wanted = Triple(b, position, within); hush(); val again = tale?.takeIf { book?.id == b.id }; if (again == null) { shut(); book = b }; problem = null; need = null; waiting = true; playing = true; paused.value = false; ask(); ListenService.start(context)
+        job = scope.launch {
+            try {
+                val t = again ?: withContext(Dispatchers.IO) { open(context, b) }.also { tale = it }
+                if (again == null) { val s = withContext(work) { t.sample() }; val l = tongue(b) ?: if (t.pictures) Speech.guess("${b.title} ${b.author} ${b.filePath?.substringAfterLast('/').orEmpty()} ${about(b)}") else Speech.language(s.ifBlank { b.title }); sure = l != null; lang = l ?: if (b.rtl) "ur" else "en"; mood = Mood.of(b, s) } else tongue(b)?.let { lang = it; sure = true }
+                if (!sure) { need = Need.Tongue(lang); rest(); return@launch }
+                t.lang = lang; val v = best(lang); voice = v; if (v == null) { need = Need.AVoice(lang); rest(); return@launch }
+                val (part, from) = withContext(work) { t.find(position) }; at = part to (within ?: from); inside = within != null; tunes(); tell(t, v)
+            } catch (e: CancellationException) { throw e } catch (e: Print.NoLetters) { need = Need.Letters(e.lang); rest() } catch (e: Throwable) { fail(e) }
+        }
+    }
+
+    private var wanted: Triple<Book, Int, Int?>? = null
+    /** The last start once more, now that what it lacked is there. */
+    fun again() = wanted?.takeIf { it.first.id == book?.id }?.let { (b, p, w) -> start(b, p, w) }
+
+    private fun fail(e: Throwable) { android.util.Log.w("Bookworm", "The narrator stopped", e); problem = (e as? IOException)?.message?.takeIf { it.endsWith(".") } ?: if (e is OutOfMemoryError) "This voice needs more memory than is free. Try another one." else "The narrator stopped. Try again, or choose another voice."; rest() }
+    private fun rest() { playing = false; waiting = false; now = null; music.pause(); ListenService.update() }
+
+    fun toggle() = if (playing) pause() else resume()
+    fun pause() { if (!playing) return; playing = false; paused.value = true; outlet.pause(); music.pause(); ListenService.update() }
+    fun resume() {
+        val b = book ?: return; if (playing) return; if (job?.isActive != true) { tale?.let { start(b, it.place(at.first, at.second)) } ?: start(b, 0); return }
+        if (sleep.let { it != null && it != CHAPTER && it <= SystemClock.elapsedRealtime() }) sleep = null
+        playing = true; ask(); outlet.play(); paused.value = false; tunes(); ListenService.start(context)
+    }
+    private fun hush() { job?.cancel(); job = null; outlet.close(); now = null; trial?.cancel(); trying = null }
+    private fun shut() { tale?.let { t -> scope.launch(Dispatchers.IO + NonCancellable) { t.close() } }; tale = null }
+    fun stop() { hush(); shut(); playing = false; waiting = false; book = null; sleep = null; need = null; music.stop(); unask(); ListenService.stop(context); scope.launch(work) { engine.close() } }
+
+    /** Goes back or on by a sentence. */
+    fun skip(by: Int) { val l = lines; val b = book ?: return; val i = index + by; val t = tale ?: return
+        if (i in l.indices) at = at.first to l[i].from else if (i < 0) at = (at.first - 1).coerceAtLeast(0).let { it to if (at.first == 0) 0 else Int.MAX_VALUE / 2 } else at = (at.first + 1).coerceAtMost(t.parts - 1) to 0
+        restart(b) }
+    /** After another voice or language was chosen, the sentence starts again in the new one. */
+    fun changed() { val b = book ?: return; if (job?.isActive == true || playing) restart(b) else { tongue(b)?.let { lang = it }; voice = best(lang) } }
+    private fun restart(b: Book) { val p = at; val t = tale ?: return; hush(); playing = true; paused.value = false; waiting = true; ask(); ListenService.start(context)
+        job = scope.launch { try { tongue(b)?.let { lang = it }; t.lang = lang; val v = best(lang); voice = v; if (v == null) { wanted = Triple(b, t.place(p.first, p.second), if (t is TextTale) null else p.second); need = Need.AVoice(lang); rest() } else { at = p; inside = true; tunes(); tell(t, v) } } catch (e: CancellationException) { throw e } catch (e: Print.NoLetters) { wanted = Triple(b, t.place(p.first, p.second), if (t is TextTale) null else p.second); need = Need.Letters(e.lang); rest() } catch (e: Throwable) { fail(e) } } }
+
+    fun tunes() {
+        val b = book ?: return; val s = settings(); music.level = s.level; val pick = tune(b) ?: s.music
+        if (!playing) return; when { pick == NONE -> music.stop(); pick.startsWith("content:") || pick.startsWith("file:") -> music.play(null, android.net.Uri.parse(pick)); else -> music.play(Mood.named(pick) ?: mood, null) }
+    }
+    fun paced() { outlet.pace(settings().pace, voice?.tone ?: 1f); outlet.loud(settings().loud.let { it * it }) }
+
+    // ---- how far it is ----
+    @Volatile private var mark = 0L; @Volatile private var hz = 0
+    /** Seconds of the sentence that have been heard. */
+    val spot: Float get() = if (hz <= 0) 0f else try { ((outlet.heard - mark) / hz.toFloat()).coerceAtLeast(0f) } catch (_: IllegalStateException) { 0f }
+
+    // ---- the telling ----
+    private class Line(val part: Int, val i: Int, val phrase: Phrase, val sound: Sound?, val rest: Float, val saying: Saying?, val lines: List<Phrase>)
+    private var lines: List<Phrase> = emptyList(); private var index = 0; private var inside = false
+
+    private suspend fun tell(t: Tale, v: Voice) = coroutineScope {
+        val queue = Channel<Line>(Channel.UNLIMITED); val ahead = MutableStateFlow(0f); val first = at
+        launch(work) {
+            var part = first.first; var from = first.second; var broken = 0
+            while (part < t.parts) {
+                val told = t.text(part); val all = Speech.cut(told.text, lang, told.title); if (all.isNotEmpty() || part == t.parts - 1) {
+                    var i = all.indexOfFirst { it.from >= from - 1 && it.from >= told.skip }.let { if (it >= 0) it else if (from > 0 && all.isNotEmpty()) all.size - 1 else all.size }
+                    // stopped inside a sentence: that sentence again, unless the reader has only just come to this page
+                    if (from > 0 && i > 0 && first.first == part && all[i - 1].let { it.to > from && (inside || from - it.from < 60) && it.from >= told.skip }) i--; inside = false
+                    while (i < all.size) {
+                        ahead.first { it < AHEAD }; ensureActive(); val p = all[i]
+                        if (p.say.isEmpty()) { if (p.rest > 0) queue.send(Line(part, i, p, null, p.rest, null, all)); i++; continue }
+                        val s = try { engine.say(p.say, lang, v).also { broken = 0 } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (++broken > 3) throw e; null }  // one sentence it cannot say must not end the book
+                        if (s != null) { val end = i == all.size - 1; val whole = t is TextTale; queue.send(Line(part, i, p, s, p.rest * settings().rest + if (end && whole) 1.2f else 0f, Saying(part, if (whole) t.place(part, p.from) else p.from, if (whole) t.place(part, p.to) else p.to, if (whole) -1 else part, t.boxes(part, p.from, p.to), s.seconds, Cues.time(told.text.substring(p.from, p.to), s, lang)), all)); ahead.value += s.seconds }
+                        i++
+                    }
+                }
+                part++; from = 0
+            }
+            queue.close()
+        }
+        withContext(Dispatchers.IO) {
+            var rate = 0; var written = 0L; val marks = ArrayDeque<Pair<Long, Line>>(); var counted = SystemClock.elapsedRealtime(); var time = 0L; var part = first.first
+            suspend fun tick() {
+                while (marks.isNotEmpty() && outlet.heard >= marks.first().first) { val (start, l) = marks.removeFirst(); mark = start; hz = rate; withContext(Dispatchers.Main.immediate) { say(t, l) } }
+                val n = SystemClock.elapsedRealtime(); if (n - counted < 1000) time += n - counted; counted = n; if (time >= 10_000) { time -= 10_000; withContext(Dispatchers.Main.immediate) { book?.let { listener?.listened(it, 10) } } }
+                val z = sleep; if (z != null && z != CHAPTER) { val left = z - n; if (left <= 0) withContext(Dispatchers.Main.immediate) { sleep = null; pause() } }
+                if (paused.value) { paused.first { !it }; counted = SystemClock.elapsedRealtime() }
+            }
+            suspend fun put(b: ShortArray) { var o = 0; val step = rate / 20; while (o < b.size) { tick(); val n = outlet.write(b, o, minOf(step, b.size - o)); if (n < 0) throw IOException("The sound stopped. Try again."); if (n == 0) delay(10); o += n; written += n } }
+            for (l in queue) {
+                if (l.part != part) { part = l.part; if (sleep == CHAPTER && t is TextTale) { while (outlet.heard < written) { tick(); delay(30) }; withContext(Dispatchers.Main.immediate) { sleep = null; at = l.part to 0; pause() }; tick() } }
+                val s = l.sound
+                if (s != null) { if (s.rate != rate) { while (rate != 0 && outlet.heard < written - rate / 20) { tick(); delay(20) }; rate = s.rate; written = 0; withContext(Dispatchers.Main.immediate) { outlet.close(); outlet.open(rate); paced() } }; marks += written to l; put(s.data); ahead.value -= s.seconds }
+                if (rate > 0 && l.rest > 0) put(ShortArray((rate * l.rest).toInt()))
+            }
+            while (rate > 0 && outlet.heard < written - rate / 10 && !paused.value) { tick(); delay(40) }
+        }
+        val b = book; at = 0 to 0; rest(); if (b != null) listener?.ended(b); sleep = null; Unit
+    }
+
+    private fun say(t: Tale, l: Line) { waiting = false; lines = l.lines; index = l.i; at = l.part to l.phrase.from; now = l.saying; book?.let { listener?.heard(it, t.place(l.part, l.phrase.from), l.phrase.from, t.done(l.part, l.phrase.to), l.phrase.to - l.phrase.from) } }
+
+    // ---- a sample of a voice, or of some music ----
+    private var trial: Job? = null; private var taste: Job? = null
+    /** A few seconds of a kind of music, when no book is being read. */
+    fun tryTune(m: Mood) { if (playing) return; taste?.cancel(); tasting = m; music.level = settings().level.coerceAtLeast(.3f); music.play(m, null); taste = scope.launch { delay(20_000); tasting = null; if (!playing) music.stop() } }
+    /** The kind of music that is being tried. */
+    var tasting by mutableStateOf<Mood?>(null); private set
+    fun hushTune() { taste?.cancel(); tasting = null; if (!playing) music.stop() }
+    fun tryOut(v: Voice, l: String) {
+        val same = trying == v.id; trial?.cancel(); trying = null; if (same) { outlet.close(); return }; if (playing) pause(); job?.cancel(); outlet.close(); trying = v.id
+        trial = scope.launch { try { val s = withContext(work) { engine.say(Speech.say(SAMPLES[l] ?: SAMPLES.getValue("en"), l), l, v) }; ask(); withContext(Dispatchers.IO) { outlet.open(s.rate); outlet.pace(settings().pace, v.tone); outlet.loud(settings().loud.let { it * it }); var o = 0; while (o < s.data.size) { ensureActive(); val n = outlet.write(s.data, o, minOf(s.rate / 20, s.data.size - o)); if (n <= 0) break; o += n }; while (isActive && outlet.heard < s.data.size - s.rate / 20) delay(40) } } catch (e: CancellationException) { throw e } catch (e: Throwable) { problem = (e as? IOException)?.message?.takeIf { it.endsWith(".") } ?: "This voice could not speak." } finally { if (trying == v.id) { trying = null; outlet.close(); if (!playing) unask() } } }
+    }
+
+    // ---- living with the other sounds on the device ----
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager; private var again = false
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(ATTRIBUTES).setWillPauseWhenDucked(true).setOnAudioFocusChangeListener { c -> when (c) { AudioManager.AUDIOFOCUS_GAIN -> if (again) { again = false; resume() }; AudioManager.AUDIOFOCUS_LOSS -> { again = false; pause() }; else -> if (playing) { pause(); again = true } } }.build()
+    private val unplugged = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { again = false; pause() } }; private var listening = false
+    private fun ask() { again = false; audio.requestAudioFocus(focus); if (!listening) { listening = true; context.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)) } }
+    private fun unask() { again = false; audio.abandonAudioFocusRequest(focus); if (listening) { listening = false; context.unregisterReceiver(unplugged) } }
+
+    init { current = this }
+
+    companion object {
+        const val CHAPTER = -1L; const val NONE = "none"; const val AUTO = "auto"; private const val AHEAD = 40f
+        /** For the notification, which outlives screens. */
+        @Volatile var current: Narrator? = null; private set
+
+        val SAMPLES = mapOf(
+            "en" to "The house stood at the edge of the wood, and nobody had lived there for a hundred years. But every evening, a single window would glow.", "fr" to "Il était une fois, dans une ville lointaine, un vieil homme qui aimait les livres plus que tout au monde.", "es" to "Había una vez, en una ciudad lejana, un anciano que amaba los libros más que nada en el mundo.",
+            "it" to "C’era una volta, in una città lontana, un vecchio che amava i libri più di ogni altra cosa al mondo.", "de" to "Es war einmal, in einer fernen Stadt, ein alter Mann, der Bücher mehr liebte als alles auf der Welt.", "pt" to "Era uma vez, numa cidade distante, um velho que amava os livros mais do que tudo no mundo.", "el" to "Μια φορά κι έναν καιρό, σε μια μακρινή πόλη, ζούσε ένας γέρος που αγαπούσε τα βιβλία περισσότερο από όλα.",
+            "ur" to "ایک دفعہ کا ذکر ہے کہ ایک دور دراز شہر میں ایک بوڑھا آدمی رہتا تھا۔ اسے کتابوں سے بہت محبت تھی۔", "hi" to "एक समय की बात है, एक दूर के शहर में एक बूढ़ा आदमी रहता था, जिसे किताबों से बहुत प्यार था।", "fa" to "یکی بود، یکی نبود. در شهری دور، پیرمردی زندگی می‌کرد که کتاب‌ها را بسیار دوست داشت.", "ar" to "كان يا ما كان، في مدينة بعيدة، رجل عجوز يحب الكتب أكثر من أي شيء في العالم.",
+            "zh" to "从前，在一座遥远的城市里，住着一位老人，他非常喜欢看书。", "ja" to "むかしむかし、遠い町に、本が大好きなおじいさんが住んでいました。", "ko" to "옛날 옛적, 먼 도시에 책을 무척 사랑하는 노인이 살고 있었습니다.", "tr" to "Bir varmış bir yokmuş, uzak bir şehirde kitapları her şeyden çok seven yaşlı bir adam yaşarmış.", "ru" to "Давным-давно, в далёком городе жил старик, который любил книги больше всего на свете.",
+            "nl" to "Er was eens, in een verre stad, een oude man die meer van boeken hield dan van wat ook ter wereld.", "pl" to "Dawno, dawno temu, w dalekim mieście, żył stary człowiek, który kochał książki ponad wszystko.", "sv" to "Det var en gång, i en avlägsen stad, en gammal man som älskade böcker mer än allt annat.", "da" to "Der var engang, i en fjern by, en gammel mand, som elskede bøger mere end alt andet.", "fi" to "Olipa kerran, kaukaisessa kaupungissa, vanha mies, joka rakasti kirjoja enemmän kuin mitään muuta.",
+            "cs" to "Byl jednou jeden starý muž, který žil v dalekém městě a miloval knihy nade všechno.", "hu" to "Egyszer volt, hol nem volt, egy távoli városban élt egy öregember, aki mindennél jobban szerette a könyveket.", "ro" to "A fost odată, într-un oraș îndepărtat, un bătrân care iubea cărțile mai mult decât orice.", "uk" to "Давним-давно, у далекому місті жив старий чоловік, який любив книги понад усе.", "bg" to "Имало едно време, в далечен град, един старец, който обичал книгите повече от всичко.",
+            "id" to "Pada suatu masa, di sebuah kota yang jauh, hiduplah seorang lelaki tua yang sangat mencintai buku.", "vi" to "Ngày xửa ngày xưa, ở một thành phố xa xôi, có một ông lão yêu sách hơn mọi thứ trên đời.",
+        )
+    }
+}

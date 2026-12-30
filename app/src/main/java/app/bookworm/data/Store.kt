@@ -1,0 +1,87 @@
+package app.bookworm.data
+
+import android.content.Context
+import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Loads the awards, and saves the reader's own data as one JSON file. */
+class Store(private val context: Context) {
+    private val file = AtomicFile(File(context.filesDir, "bookworm.json"))
+
+    private fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
+
+    fun awards(): Awards = JSONObject(asset("awards.json")).let { root ->
+        Awards(root.getJSONArray("sets").strings(), root.getJSONArray("awards").objects().mapIndexed { n, a ->
+            Award(n, a.getInt("c"), a.getInt("v"), a.getString("big"), a.getString("small"), a.getString("how"), a.getString("again"), a.getString("wood"))
+        })
+    }
+
+    fun load(): Memory = try {
+        parse(JSONObject(String(file.readFully())))
+    } catch (_: java.io.FileNotFoundException) {
+        Memory()
+    } catch (e: Exception) {
+        // never throw away someone's reading history: keep the unreadable file beside the new one
+        file.baseFile.takeIf { it.exists() }?.copyTo(File(context.filesDir, "bookworm-unreadable-${System.currentTimeMillis()}.json"))
+        Memory()
+    }
+
+    @Synchronized
+    fun save(m: Memory) {
+        val out = file.startWrite()
+        try { out.write(json(m).toString().toByteArray()); file.finishWrite(out) } catch (e: java.io.IOException) { file.failWrite(out) }
+    }
+
+    companion object {
+        fun json(m: Memory) = JSONObject().apply {
+            put("version", 1)
+            put("settings", m.settings.run { JSONObject().put("night", night).put("darkPages", darkPages).put("textSize", textSize).put("sound", sound).put("awake", awake).put("resume", resume).put("daily", daily).putOpt("folder", folder).put("day", day).put("dark", dark).put("lookUp", lookUp).put("black", dim).putOpt("strip", strip).put("power", power.toDouble()).put("hand", hand).put("met", met)
+                .put("voices", JSONObject(voices)).put("pace", pace.toDouble()).put("rest", rest.toDouble()).put("music", music).put("level", level.toDouble()).put("follow", follow).put("lines", trace).put("loud", loud.toDouble()).put("captions", with(captions) { JSONObject().put("on", on).put("words", words).put("motion", motion).put("size", size).put("font", font).put("color", color).put("spoken", spoken) }) })
+            put("imported", JSONArray(m.imported.map { b ->
+                JSONObject().put("id", b.id).put("title", b.title).put("author", b.author).put("genre", b.genre).put("color", b.color)
+                    .put("format", b.format.name).put("pages", b.pages).put("w", b.widthMm).put("h", b.heightMm)
+                    .put("rtl", b.rtl).put("cover", b.coverPath ?: "").put("file", b.filePath ?: "")
+            }))
+            put("position", JSONObject(m.position)); put("progress", JSONObject(m.progress.mapValues { it.value.toDouble() }))
+            put("recent", JSONArray(m.recent))
+            put("marks", JSONObject().apply { m.marks.forEach { (k, v) -> put(k, JSONArray(v)) } })
+            put("days", JSONObject().apply { m.days.forEach { (k, d) -> put("$k", JSONArray(listOf(d.seconds, d.pages, if (d.early) 1 else 0, if (d.late) 1 else 0, d.notes))) } })
+            put("finished", JSONObject(m.finished)); put("earned", JSONObject(m.earned.mapKeys { "${it.key}" }))
+            put("highlights", JSONObject().apply { m.highlights.forEach { (k, v) -> put(k, JSONArray(v.map { JSONArray(listOf(it.from, it.to, it.color, it.text, it.day)) })) } })
+            put("visits", JSONArray(m.visits.map { JSONArray(listOf(it.book, it.title, it.start, it.seconds, it.pages)) })); put("words", JSONArray(m.words)); putOpt("open", m.open)
+            put("tunes", JSONObject(m.tunes)); put("tongues", JSONObject(m.tongues)); put("heard", JSONObject(m.heard)); put("within", JSONObject(m.within)); put("facts", JSONObject().apply { m.facts.forEach { (k, f) -> put(k, f.json()) } }); put("order", JSONObject().apply { m.order.forEach { (k, v) -> put(k, JSONArray(v)) } })
+            put("sides", JSONObject(m.sides)); put("homes", JSONObject(m.homes)); put("things", JSONObject().apply { m.things.forEach { (k, v) -> put(k, JSONArray(v.map { JSONArray(listOf(it.id, it.kind, it.at, it.lit, it.gap.toDouble())) })) } }); put("covers", JSONObject().apply { m.covers.forEach { (k, c) -> put(k, c.json()) } })
+        }
+
+        fun parse(o: JSONObject): Memory {
+            val s = o.getJSONObject("settings")
+            fun <T> map(name: String, f: (JSONObject, String) -> T) = o.getJSONObject(name).let { j -> j.keys().asSequence().associateWith { f(j, it) } }
+            return Memory(
+                Settings(s.getBoolean("night"), s.getBoolean("darkPages"), s.getInt("textSize"), s.getBoolean("sound"), s.optBoolean("awake", true), s.optBoolean("resume"), s.optBoolean("daily", true), if (s.has("folder")) s.getString("folder") else null, s.optInt("day"), s.optInt("dark"), s.optBoolean("black"), if (s.has("strip")) s.getInt("strip") else null, s.optDouble("power", 1.0).toFloat(), s.optInt("hand"), s.optBoolean("met"),
+                    s.optJSONObject("voices")?.let { j -> j.keys().asSequence().associateWith(j::getString) }.orEmpty(), s.optDouble("pace", 1.0).toFloat(), s.optDouble("rest", 1.0).toFloat(), s.optString("music", "auto"), s.optDouble("level", .4).toFloat(), s.optBoolean("follow", true), s.optBoolean("lines", false), s.optDouble("loud", 1.0).toFloat(), s.optJSONObject("captions")?.let { j -> Captions(j.optBoolean("on", true), j.optInt("words", 5), j.optString("motion", "Rise"), j.optInt("size", 1), j.optString("font"), j.optInt("color"), j.optBoolean("spoken", true)) } ?: Captions(), s.optBoolean("lookUp")),
+                o.getJSONArray("imported").objects().map {
+                    Book(it.getString("id"), it.getString("title"), it.getString("author"), it.getString("genre"), it.getInt("color"),
+                        Format.valueOf(it.getString("format")), it.getInt("pages"), it.getInt("w"), it.getInt("h"),
+                        coverPath = it.getString("cover").ifEmpty { null }, filePath = it.getString("file").ifEmpty { null }, rtl = it.optBoolean("rtl"))
+                },
+                map("position") { j, k -> j.getInt(k) }, map("progress") { j, k -> j.getDouble(k).toFloat() },
+                o.getJSONArray("recent").strings(),
+                map("marks") { j, k -> j.getJSONArray(k).let { a -> (0 until a.length()).map(a::getInt).toSet() } },
+                map("days") { j, k -> j.getJSONArray(k).let { Day(it.getInt(0), it.getInt(1), it.getInt(2) == 1, it.getInt(3) == 1, it.getInt(4)) } }.mapKeys { it.key.toLong() },
+                map("finished") { j, k -> j.getLong(k) }, map("earned") { j, k -> j.getLong(k) }.mapKeys { it.key.toInt() },
+                if (o.has("covers")) map("covers") { j, k -> CoverStyle.parse(j.getJSONObject(k)) } else emptyMap(),
+                if (o.has("highlights")) map("highlights") { j, k -> j.getJSONArray(k).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { h -> Highlight(h.getInt(0), h.getInt(1), h.getInt(2), h.getString(3), h.getLong(4)) } } } } else emptyMap(),
+                o.optJSONArray("visits")?.let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { v -> Visit(v.getString(0), v.getString(1), v.getLong(2), v.getInt(3), v.getInt(4)) } } }.orEmpty(),
+                o.optJSONArray("words")?.strings().orEmpty(), if (o.has("sides")) map("sides") { j, k -> j.getBoolean(k) } else emptyMap(),
+                if (o.has("homes")) map("homes") { j, k -> j.getString(k) } else emptyMap(),
+                if (o.has("things")) map("things") { j, k -> j.getJSONArray(k).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { t -> Thing(t.getInt(0), t.getString(1), t.getInt(2), t.getBoolean(3), t.getDouble(4).toFloat()) } } } } else emptyMap(),
+                if (o.has("tunes")) map("tunes") { j, k -> j.getString(k) } else emptyMap(), if (o.has("tongues")) map("tongues") { j, k -> j.getString(k) } else emptyMap(), if (o.has("heard")) map("heard") { j, k -> j.getInt(k) } else emptyMap(), if (o.has("within")) map("within") { j, k -> j.getInt(k) } else emptyMap(), if (o.has("order")) map("order") { j, k -> j.getJSONArray(k).let { a -> (0 until a.length()).map(a::getString) } } else emptyMap(), if (o.has("facts")) map("facts") { j, k -> Facts.parse(j.getJSONObject(k)) } else emptyMap(), if (o.has("open")) o.getString("open") else null,
+            )
+        }
+    }
+}
+
+fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+fun JSONArray.strings() = (0 until length()).map(::getString)
