@@ -45,11 +45,17 @@ data class Settings(
     val met: Boolean = false, // the welcome has been seen
     // reading aloud: the voice chosen for each language, its speed, the length of its pauses, the music behind it and how loud that is
     val voices: Map<String, String> = emptyMap(), val pace: Float = 1f, val rest: Float = 1f, val music: String = "auto", val level: Float = .4f,
-    val follow: Boolean = true, val trace: Boolean = false, // pages turn with the voice; the sentence being said is lit
+    val follow: Boolean = true, val lit: Boolean = true, // pages turn with the voice; the line being said is lit
     val loud: Float = 1f, // the narrator's voice, beside the music
+    val scenes: Boolean = true, val stir: Float = .5f, // the sounds of what happens in the story, and how loud they are
     val captions: Captions = Captions(),
     val bare: Boolean = true, val skim: Boolean = true, val skipBefore: Boolean = false, val recite: Boolean = true, // left unread: page numbers and running titles; covers, publishers' pages and contents; introductions. Poems are recited
     val sort: Boolean = true, // books find their own section
+    val ai: Boolean = false, val aiFrom: String = "Gemini", val aiModel: String = "", val aiBase: String = "", // an AI on the internet reads scanned pages; the key is kept elsewhere
+    // the look of an open book: the paper by day and at night, the colour of the letters on each (null for its own), how strong they are, how near to black the dark paper is
+    val paper: Int = 0, val paperDark: Int = 0, val ink: Int? = null, val inkDark: Int? = null, val strong: Float = 0f, val deep: Float = 0f,
+    val glow: Float? = null, val warm: Float = 0f, // the screen's brightness while reading, null for the device's own; how warm its light is
+    val points: Int = 0, val lead: Float = 1f, val margin: Float = 1f, val trim: Boolean = false, // letters of a size of their own, room between the lines and beside them; printed pages without their white edges
     val lookUp: Boolean = false, // new books are looked up on the internet by themselves
 )
 

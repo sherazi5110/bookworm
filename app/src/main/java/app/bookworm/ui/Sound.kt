@@ -119,6 +119,15 @@ fun MusicPicker(model: AppModel, book: Book?) {
 /** How loud the narrator is, beside the music. */
 @Composable fun VoiceLevel(model: AppModel) = Slide("Voice volume", model.memory.settings.loud, .1f..1f, 18, { "${(it * 100).roundToInt()}%" }) { v -> model.settings { it.copy(loud = v) }; model.narrator.paced() }
 
+/** The rain, the fire, the knock at the door. */
+@Composable
+fun SceneChoices(model: AppModel, lang: String) {
+    val s = model.memory.settings; val n = model.narrator
+    Choice("Sounds of the story", "Rain, wind, fire, horses, footsteps, a knock at the door", s.scenes) { on -> model.settings { it.copy(scenes = on) }; n.staged() }
+    if (s.scenes) { Slide("Sound volume", s.stir, .1f..1f, 18, { "${(it * 100).roundToInt()}%" }) { v -> model.settings { it.copy(stir = v) }; n.staged() }; if (!n.playing) Flat("Hear an example") { n.tryScene() } }
+    Words(if (app.bookworm.voice.Director.knows(lang)) "The narrator notices what happens in each sentence. Only what really happens is heard, so a quiet chapter stays quiet." else "For now the narrator understands scenes only in English books.", 15.sp, color = LocalLook.current.soft)
+}
+
 /** One set of choices for a book that is being read aloud. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -128,6 +137,7 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
         "Voice" -> { val lang = n.lang; val mine = VOICES.filter { lang in it.langs && model.voices.has(it) }; mine.forEach { VoiceRow(model, it, lang) }; if (mine.isEmpty()) VoiceRow(model, DEVICE_VOICE, lang); VoiceLevel(model); Tongue(model, book); Words("More voices are in Settings, Narrator.", 15.sp, color = look.soft) }
         "Speed" -> { PaceSlide(model); FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { listOf(.75f to "Slow", 1f to "Natural", 1.25f to "Quick", 1.5f to "Fast").forEach { (v, t) -> Flat(t, main = model.memory.settings.pace == v) { model.settings { it.copy(pace = v) }; n.paced() } } }; RestSlide(model) }
         "Music" -> { MusicPicker(model, book); MusicLevel(model); Words("Whole albums to download are in Settings, Narrator.", 15.sp, color = look.soft) }
+        "Sounds" -> SceneChoices(model, n.lang)
         "Subtitles" -> SubtitleChoices(model, n.lang)
         "Skip" -> LeftOut(model, book)
         "Timer" -> FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
@@ -286,12 +296,13 @@ fun narratorSettings(model: AppModel, lang: String, onLang: (String) -> Unit): L
             PaceSlide(model); RestSlide(model); VoiceLevel(model)
             Choice("Recite poems", "Unhurried, with a silence after each verse", model.memory.settings.recite) { on -> model.settings { it.copy(recite = on) }; if (model.narrator.need == null) model.narrator.changed() }
             Choice("Turn the pages", "The book follows the voice", model.memory.settings.follow) { on -> model.settings { it.copy(follow = on) } }
-            Choice("Light up the sentence", "On the pages, so you can read along", model.memory.settings.trace) { on -> model.settings { it.copy(trace = on) } }
+            Choice("Light up the line", "In the book, so you see where the voice is", model.memory.settings.lit) { on -> model.settings { it.copy(lit = on) } }
         }
     },
     { Card("What it leaves out") { Unread(model, model.narrator.book); Words("To skip pages or chapters of one book, tap Skip on the narrator’s screen.", 15.sp, color = LocalLook.current.soft) } },
     { Card("Subtitles") { SubtitleChoices(model, lang) } },
     { Card("Music behind the voice") { MusicPicker(model, null); MusicLevel(model) } },
+    { Card("Sounds of the story") { SceneChoices(model, lang) } },
     { Card("More music") { MusicShelf(model) } },
     { Card("Other sounds") { Choice("Paper sound", "A rustle when a page turns", model.memory.settings.sound) { on -> model.settings { it.copy(sound = on) } } } },
     {

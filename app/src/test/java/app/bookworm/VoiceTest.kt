@@ -1,5 +1,6 @@
 package app.bookworm
 
+import app.bookworm.ui.Steady
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -127,6 +128,15 @@ class VoiceTest {
         val n = Narrator(app, Voices(app, scope), scope, { Settings() }, object : Engine { override suspend fun say(text: String, lang: String, voice: Voice) = Sound(ShortArray(10), 100); override fun close() {} }, Tape()); n.start(b, 0); until("need") { n.need != null }; assertEquals(Need.AVoice("ur"), n.need); assertFalse(n.playing); n.stop()
     }
 
+    @Test fun `the scene follows the voice`() {
+        val did = java.util.Collections.synchronizedList(ArrayList<String>()); val desk = object : Desk { override fun bed(name: String?) { if (did.lastOrNull { it.startsWith("bed") } != "bed $name") did += "bed $name" }; override fun ready(name: String) { did += "ready $name" }; override fun hit(name: String, gain: Float) { did += "hit $name" }; override fun pause() { did += "pause" }; override fun resume() {}; override fun stop() { did += "stop" }; override var level = 0f }
+        val f = File(app.cacheDir, "s.txt").apply { writeText("It was raining over the town. Nobody spoke at all. Then there was a loud knock at the door. He went on reading.") }; val b = Book("b7", "Test", "", "Mine", 0, Format.TXT, 1, 100, 100, filePath = f.path); val scope = CoroutineScope(Dispatchers.Main); var set = Settings(voices = mapOf("en" to DEVICE), music = Narrator.NONE)
+        fun run(): List<String> { did.clear(); val n = Narrator(app, Voices(app, scope), scope, { set }, object : Engine { override suspend fun say(text: String, lang: String, voice: Voice) = Sound(ShortArray(20000) { if (it % 2 == 0) 9000 else -9000 }, 20000); override fun close() {} }, object : Outlet { var t0 = 0L; var n = 0L; override fun open(rate: Int) { t0 = System.nanoTime(); n = 0 }; override fun write(b: ShortArray, from: Int, n: Int): Int { this.n += n; return n }; override val heard get() = minOf(n, (System.nanoTime() - t0) * 20 / 1_000_000 * 3); override fun pause() {}; override fun play() {}; override fun empty() {}; override fun close() {}; override fun pace(speed: Float, tone: Float) {} }, desk = desk); var ended = false
+            n.listener = object : Listener { override fun heard(book: Book, position: Int, within: Int, done: Float, letters: Int) { did += "say " + n.now!!.words.first().text }; override fun listened(book: Book, seconds: Int) {}; override fun ended(book: Book) { ended = true } }; n.start(b, 0); until("the end") { org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.MILLISECONDS); ended }; n.stop(); return did.toList() }
+        val l = run(); println("AWARD scene $l"); assertTrue("$l", l.indexOf("bed rain") in 0..l.indexOf("say Nobody")); assertTrue("$l", l.indexOf("ready knock") in 0 until l.indexOf("hit knock")); assertEquals(1, l.count { it == "hit knock" }); assertTrue("$l", l.indexOf("hit knock") > l.indexOf("say Then")); assertEquals("nothing is left running", "stop", l.last { it == "stop" || it.startsWith("bed r") })
+        set = set.copy(scenes = false); assertTrue(run().none { it.startsWith("hit") || it.startsWith("ready") || it == "bed rain" })
+    }
+
     // ---- words of drawn pages ----
     @Test fun `PDF pages give their words, without page numbers`() {
         val f = File(app.cacheDir, "p.pdf"); com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(app)
@@ -143,7 +153,7 @@ class VoiceTest {
     }
 
     @Test fun `new settings and places last`() {
-        val m = Memory(Settings(voices = mapOf("ur" to "zara"), pace = 1.2f, rest = .8f, music = "Horror", level = .5f, follow = false, trace = true, loud = .7f, captions = Captions(false, 3, "Flip", 2, "abril", 4, false), lookUp = true), within = mapOf("a" to 310), facts = mapOf("a" to Facts("Emma", "Jane Austen", "1815", "Murray", "A novel.", listOf("Love"), "English", "9780141439587", "Open Library"), "b" to Facts(title = "Only a title"), "c" to Facts()), tunes = mapOf("a" to "Rain"), tongues = mapOf("a" to "fr"), heard = mapOf("a" to 77)); assertEquals(m, Store.parse(org.json.JSONObject(Store.json(m).toString())))
+        val m = Memory(Settings(voices = mapOf("ur" to "zara"), pace = 1.2f, rest = .8f, music = "Horror", level = .5f, follow = false, lit = false, loud = .7f, captions = Captions(false, 3, "Flip", 2, "abril", 4, false), lookUp = true), within = mapOf("a" to 310), facts = mapOf("a" to Facts("Emma", "Jane Austen", "1815", "Murray", "A novel.", listOf("Love"), "English", "9780141439587", "Open Library"), "b" to Facts(title = "Only a title"), "c" to Facts()), tunes = mapOf("a" to "Rain"), tongues = mapOf("a" to "fr"), heard = mapOf("a" to 77)); assertEquals(m, Store.parse(org.json.JSONObject(Store.json(m).toString())))
     }
 
     /** The real voices, on a computer: needs the engine's desktop library and the downloaded packs. */
@@ -208,7 +218,7 @@ class VoiceTest {
         val packs = System.getProperty("packs")?.let(::File)?.takeIf { File(it, "nawa").exists() } ?: return; val voices = Voices(app, CoroutineScope(Dispatchers.Main))
         for (id in listOf("nawa", "fasih")) { val k = PACKS.first { it.id == id }; for (p in k.parts) voices.file(k, p).let { t -> t.parentFile!!.mkdirs(); File(packs, "$id/${p.name}").copyTo(t, true) } }
         voices.look(); val e = Engines(app, voices); val l = Narrator.SAMPLES.getValue("ur")
-        runBlocking { for (id in listOf("nawa-0", "fasih", "nawa-1", "fasih")) { val v = VOICES.first { it.id == id }; assertTrue(id, voices.has(v)); val t = System.nanoTime(); val s = e.say(Speech.say(l, "ur"), "ur", v); println("AWARD voice $id ${s.rate} ${s.seconds} s in ${(System.nanoTime() - t) / 1e9}"); assertTrue("$id ${s.seconds}", s.seconds in 2.5f..18f); assertEquals(22050, s.rate); val slow = e.say(Speech.say(l, "ur"), "ur", v.slow(.8f)); assertTrue("$id slower", slow.seconds > s.seconds * 1.08f) } }
+        runBlocking { for (id in listOf("nawa-0", "fasih", "nawa-1", "fasih")) { val v = VOICES.first { it.id == id }; assertTrue(id, voices.has(v)); val t = System.nanoTime(); val s = e.say(Speech.say(l, "ur"), "ur", v); println("AWARD voice $id ${s.rate} ${s.seconds} s in ${(System.nanoTime() - t) / 1e9}"); assertTrue("$id ${s.seconds}", s.seconds in 2.5f..18f); assertEquals(22050, s.rate); /* one of the voices takes its time a little differently every time, so several are compared */ val many = List(if (id == "fasih") 6 else 1) { e.say(Speech.say(l, "ur"), "ur", v).seconds to e.say(Speech.say(l, "ur"), "ur", v.slow(.8f)).seconds }; assertTrue("$id slower $many", many.sumOf { it.second.toDouble() } > many.sumOf { it.first.toDouble() } * 1.08) } }
         e.close()
     }
 
@@ -240,5 +250,9 @@ class VoiceTest {
             val b = java.nio.ByteBuffer.allocate(44 + s.data.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN); b.put("RIFF".toByteArray()).putInt(36 + s.data.size * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(s.rate).putInt(s.rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(s.data.size * 2); s.data.forEach { b.putShort(it) }; File(out, "voice_${id}_$l.wav").writeBytes(b.array())
         } }
         e.close()
+    }
+
+    @Test fun `the clock of the subtitles never stands still`() {
+        val c = Steady(4f, 1.5f); assertEquals(0f, c.at(0f, 1000), .001f); assertEquals(1.5f, c.at(0f, 2000), .001f); assertEquals("never back", 1.5f, c.at(1.2f, 2100), .001f); assertEquals(1.95f, c.at(1.2f, 2600), .001f); assertEquals("not past the end", 4f, c.at(1.2f, 60_000), .001f)
     }
 }

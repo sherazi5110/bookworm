@@ -10,6 +10,9 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
@@ -42,11 +45,28 @@ class Heard { var line by mutableStateOf<Line?>(null); var word by mutableIntSta
     fun show(cues: List<Cue>, t: Float) { val c = Cues.at(cues, t); if (c !== line?.cue) line = c?.let { Line(++n, it) }; at = t; word = c?.words?.indexOfLast { it.from <= t + .03f } ?: -1 }
 }
 
+/** Seconds into a sentence [long] seconds in length, from what the loudspeaker [says][at] and, while that stands still, from the time that goes by. */
+class Steady(private val long: Float, private val pace: Float) { private var said = -1f; private var since = 0L; private var last = 0f
+    fun at(said: Float, ms: Long): Float { if (said > this.said + .001f) { this.said = said; since = ms }; last = maxOf(last, minOf(this.said + (ms - since) / 1000f * pace, maxOf(long, said))); return last } }
+
+/** The words of a line in as many rows as they need. Each one always gets its place, also when the room is too small for all of them. */
+@Composable
+private fun Rows(modifier: Modifier, rtl: Boolean, content: @Composable () -> Unit) = androidx.compose.ui.layout.Layout(content, modifier) { all, room ->
+    val l = all.map { it.measure(Constraints()) }; val rows = ArrayList<ArrayList<androidx.compose.ui.layout.Placeable>>(); var x = 0
+    for (p in l) { if (rows.isEmpty() || x + p.width > room.maxWidth + 2) { rows.add(ArrayList()); x = 0 }; rows.last().add(p); x += p.width }
+    val wide = rows.maxOfOrNull { r -> r.sumOf { it.width } } ?: 0; val highs = rows.map { r -> r.maxOf { it.height } }; val W = room.constrainWidth(wide); val H = highs.sum()
+    layout(W, room.constrainHeight(H)) { var y = (room.constrainHeight(H) - H) / 2; rows.forEachIndexed { i, r -> var q = (W - r.sumOf { it.width }) / 2; for (p in if (rtl) r.asReversed() else r) { p.place(q, y + (highs[i] - p.height) / 2); q += p.width }; y += highs[i] } }
+}
+
 /** Follows the narrator. */
 @Composable
 fun rememberHeard(n: Narrator, most: Int): Heard {
     val h = remember(n) { Heard() }; val now = n.now; val playing = n.playing
-    LaunchedEffect(now, most, playing) { val cues = Cues.share(now?.words.orEmpty(), most); if (now == null) { if (!n.waiting) h.line = null; return@LaunchedEffect }; do { h.show(cues, n.spot); delay(45) } while (playing) }
+    LaunchedEffect(now, most, playing) {
+        val cues = Cues.share(now?.words.orEmpty(), most); if (now == null) { if (!n.waiting) h.line = null; return@LaunchedEffect }
+        // some devices tell only now and then how much has been heard, and some stop telling: in between this counts on by itself
+        val clock = Steady(now.seconds, n.rate); do { h.show(cues, if (playing) clock.at(n.spot, android.os.SystemClock.uptimeMillis()) else n.spot); delay(45) } while (playing)
+    }
     return h
 }
 
@@ -63,11 +83,11 @@ private fun spring(q: Float): Float { val v = q.coerceIn(0f, 1f) - 1; return 1 +
 /** A line of the book, a few words at a time. [text] is anything in the book's language, to choose the letters by. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Subtitle(heard: Heard, c: Captions, lang: String, modifier: Modifier = Modifier, scale: Float = 1f, hand: Int = 0) {
+fun Subtitle(heard: Heard, c: Captions, lang: String, modifier: Modifier = Modifier, scale: Float = 1f, hand: Int = 0, placed: ((Cue, Int, Rect) -> Unit)? = null) {
     val look = LocalLook.current; val context = LocalContext.current; val pics = LocalPictures.current; val line = heard.line
     BoxWithConstraints(modifier.semantics { line?.let { contentDescription = it.cue.text }; liveRegion = LiveRegionMode.Polite }, Alignment.Center) {
         val room = constraints; val dens = LocalDensity.current; val measure = rememberTextMeasurer()
-        AnimatedContent(line, Modifier.fillMaxSize(), transitionSpec = { EnterTransition.None togetherWith fadeOut(tween(if (c.motion == "None") 1 else 190)) using SizeTransform(false) { _, _ -> snap() } }, contentAlignment = Alignment.Center, contentKey = { it?.id }, label = "subtitle") { l ->
+        AnimatedContent(line, Modifier.fillMaxSize(), transitionSpec = { EnterTransition.None togetherWith fadeOut(tween(if (c.motion == "None") 1 else if (c.motion == "Word by word" || c.motion == "Typewriter") 90 else 150)) using SizeTransform(false) { _, _ -> snap() } }, contentAlignment = Alignment.Center, contentKey = { it?.id }, label = "subtitle") { l ->
             if (l == null) { Box(Modifier.fillMaxSize()); return@AnimatedContent }
             val words = l.cue.words; val text = l.cue.text; val arabic = Script.arabic(text); val rtl = arabic || Script.rtl(text)
             val face = remember(c.font, arabic, lang, hand) { if (arabic) { if (c.font.isNotEmpty() && pics.fonts.writes(c.font, text)) FontFamily(pics.fonts.face(c.font)) else FontFamily(Hands.face(context, R.font.crimson_bold, if (lang == "ur") "ہے ٹ $text" else text, true, hand)) } else if (c.font.isEmpty()) Type.head else FontFamily(pics.fonts.face(c.font)) }
@@ -77,7 +97,7 @@ fun Subtitle(heard: Heard, c: Captions, lang: String, modifier: Modifier = Modif
             val size = remember(l.id, room, style, c.size, scale) {
                 val want = SIZES[c.size.coerceIn(SIZES.indices)] * scale * if (arabic) 1.08f else 1f; val px = with(dens) { want.sp.toPx() }
                 val wide = words.map { measure.measure(it.text, style.copy(fontSize = want.sp), softWrap = false, maxLines = 1).size.width + if (it.gap) px * .28f else 0f }; var k = 1f
-                while (k > .3f) { var lines = 1; var x = 0f; for (w in wide) { val v = w * k; if (x > 0 && x + v > room.maxWidth) { lines++; x = 0f }; x += v }; if (wide.max() * k <= room.maxWidth && lines * px * k * lead <= room.maxHeight) break; k -= .05f }; want * k
+                while (k > .3f) { var lines = 1; var x = 0f; for (w in wide) { val v = w * k + 2; if (x > 0 && x + v > room.maxWidth) { lines++; x = 0f }; x += v }; if (wide.max() * k <= room.maxWidth && lines * px * k * lead <= room.maxHeight) break; k -= .05f }; want * k
             }
             val how = if (c.motion == "Mix") MOTIONS[(abs(l.id * 7 + 3) % (MOTIONS.size - 2)).toInt()] else c.motion
             val step = when (how) { "Rise", "Drop" -> 55f; "Bounce", "Flip" -> 75f; else -> 0f }; val long = when (how) { "Bounce" -> 460f; "Blur", "Zoom" -> 420f; else -> 340f }; val all = long + step * words.size
@@ -85,16 +105,17 @@ fun Subtitle(heard: Heard, c: Captions, lang: String, modifier: Modifier = Modif
             val away by transition.animateFloat({ tween(190) }, label = "away") { if (it == EnterExitState.PostExit) 1f else 0f }; val way = if (rtl) -1f else 1f
             CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    FlowRow(Modifier.graphicsLayer {
+                    Rows(Modifier.graphicsLayer {
                         when (how) { "Rise" -> translationY = -away * 16.dp.toPx(); "Drop" -> translationY = away * 16.dp.toPx(); "Slide" -> { val e = ease(t.value / long); translationX = way * ((1 - e) * 90.dp.toPx() - away * 70.dp.toPx()); alpha = e }
                             "Zoom" -> { val e = ease(t.value / long); val s = .72f + .28f * e + away * .14f; scaleX = s; scaleY = s; alpha = e }; "Fade" -> alpha = (t.value / long).coerceIn(0f, 1f)
                             "Blur" -> { val e = ease(t.value / long); alpha = e; if (android.os.Build.VERSION.SDK_INT >= 31) { val r = ((1 - e) + away) * 13.dp.toPx(); renderEffect = if (r > .6f) BlurEffect(r, r, TileMode.Decal) else null } } }
-                    }.clearAndSetSemantics {}, Arrangement.Center, Arrangement.Center) {
+                    }.clearAndSetSemantics {}, rtl) {
                         words.forEachIndexed { i, w ->
                             val now = heard.word.takeIf { heard.line?.id == l.id } ?: words.size
                             val tone by animateColorAsState(if (!c.spoken || i < now) ink else if (i == now) (if (c.color == 0) look.button else ink) else ink.copy(alpha = .46f), tween(150), label = "tone")
-                            BasicText(w.text, Modifier.padding(horizontal = with(dens) { if (w.gap) (size * .14f).sp.toDp() else 0.dp }).then(when (how) {
-                                "Word by word" -> { val e by animateFloatAsState(if (i <= now) 1f else 0f, tween(200), label = "word"); Modifier.graphicsLayer { alpha = e; translationY = (1 - e) * 9.dp.toPx() } }
+                            BasicText(w.text, (if (placed == null) Modifier else Modifier.onGloballyPositioned { placed(l.cue, i, Rect(it.positionInRoot(), it.size.toSize())) }).padding(horizontal = with(dens) { if (w.gap) (size * .14f).sp.toDp() else 0.dp }).then(when (how) {
+                                // the words to come wait faintly in their places, so that a line never looks as if it had ended
+                                "Word by word" -> { val e by animateFloatAsState(if (i <= now) 1f else 0f, tween(200), label = "word"); Modifier.graphicsLayer { alpha = (.26f + .74f * e) * ((t.value - 60) / 120).coerceIn(0f, 1f); translationY = (1 - e) * 5.dp.toPx() } }
                                 // uncovered from the side it is read from, so that joined letters are never torn apart
                                 "Typewriter" -> Modifier.drawWithContent { val q = if (heard.line?.id != l.id) 1f else ((heard.at + .06f - w.from) / (w.to - w.from).coerceAtLeast(.05f)).coerceIn(0f, 1f); val n = w.text.length; val part = kotlin.math.ceil(q * n) / n * this.size.width; if (q >= 1f) drawContent() else if (q > 0f) { if (rtl) clipRect(this.size.width - part, -this.size.height, this.size.width, this.size.height * 2) { this@drawWithContent.drawContent() } else clipRect(0f, -this.size.height, part, this.size.height * 2) { this@drawWithContent.drawContent() } } }
                                 "Rise", "Drop" -> Modifier.graphicsLayer { val e = ease((t.value - i * step) / long); alpha = e; translationY = (1 - e) * (if (how == "Rise") 26 else -26).dp.toPx() }

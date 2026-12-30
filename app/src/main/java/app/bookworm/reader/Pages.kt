@@ -30,12 +30,25 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Everything that changes how a page looks. A new one means new pages. */
-data class PageStyle(val width: Int, val height: Int, val density: Float, val textPx: Float, val dark: Boolean, val two: Boolean, val topInset: Int, val bottomInset: Int, val rtl: Boolean = false, val hand: Int = 0)
+data class PageStyle(val width: Int, val height: Int, val density: Float, val textPx: Float, val dark: Boolean, val two: Boolean, val topInset: Int, val bottomInset: Int, val rtl: Boolean = false, val hand: Int = 0,
+    /** The colour of the paper and of the letters, 0 for the usual ones; how much stronger the letters are, from 0 to 1; the room between lines and at the sides, 1 as usual; whether the white edges of printed pages are cut off. */
+    val tone: Int = 0, val ink: Int = 0, val strong: Float = 0f, val lead: Float = 1f, val margin: Float = 1f, val trim: Boolean = false) {
+    val paper get() = if (tone != 0) tone else Pages.tone(dark)
+    val letters get() = androidx.core.graphics.ColorUtils.blendARGB(if (ink != 0) ink else Pages.ink(dark), if (ink != 0) ink else if (dark) Color.WHITE else Color.BLACK, strong)
+    val faint get() = if (ink == 0 && tone == 0) Pages.soft(dark) else androidx.core.graphics.ColorUtils.blendARGB(letters, paper, .32f)
+    /** The same but for what does not move a single letter. */
+    val bare get() = copy(dark = false, tone = 0, ink = 0, strong = 0f, trim = false)
+}
 
 /** Chosen words: where they stand on their page, and in the book's text ([from] is -1 where a place cannot be kept; [spot] is then their place on the page). */
 data class Pick(val page: Int, val text: String, val rects: List<RectF>, val from: Int = -1, val to: Int = -1, val old: app.bookworm.data.Highlight? = null, val spot: Int = -1)
 
 /** A book cut into pages. Positions do not depend on the text size: a place in the text, or a PDF page number. */
+/** Where a sentence stands, line by line, with the page of each. */
+fun lines(p: Pages, s: app.bookworm.voice.Saying): List<Pair<Int, RectF>> = (p.pageOf(s)..p.pageOf(s, true)).flatMap { i -> p.said(i, s).map { i to it } }
+/** Which of these lines is being said when [q] of the sentence has been heard. */
+fun lineAt(l: List<Pair<Int, RectF>>, q: Float): Int { val all = l.sumOf { it.second.width().toDouble() } * q.coerceIn(0f, 1f); var x = 0.0; l.forEachIndexed { i, (_, r) -> x += r.width(); if (all < x) return i }; return l.size - 1 }
+
 abstract class Pages(protected val context: Context, val book: Book, val style: PageStyle) : Closeable {
     abstract val count: Int
     abstract fun positionOf(page: Int): Int
@@ -48,7 +61,7 @@ abstract class Pages(protected val context: Context, val book: Book, val style: 
     /** What the reader has marked; set it before drawing. */
     @Volatile var highlights: List<app.bookworm.data.Highlight> = emptyList()
     open fun highlightAt(page: Int, x: Float, y: Float): Pick? = null
-    protected abstract fun content(c: Canvas, page: Int)
+    protected abstract fun content(c: Canvas, page: Int, k: Float = 1f, clip: RectF? = null)
     /** Where the sentence being read aloud stands on a page. */
     abstract fun said(page: Int, s: app.bookworm.voice.Saying): List<RectF>
     /** The page a spoken sentence begins or ends on. */
@@ -66,11 +79,13 @@ abstract class Pages(protected val context: Context, val book: Book, val style: 
     protected fun edge(page: Int, w: Float) = if (!style.two) (style.width - w) / 2f else if ((page % 2 == 0) != style.rtl) style.width - w else 0f
 
     /** A book that opens from the right is drawn as in a mirror and shown through the same mirror, so its paper bends and turns the other way. */
-    fun draw(page: Int): Bitmap {
-        val s = style; val b = Bitmap.createBitmap(s.width, s.height, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        c.drawColor(tone(s.dark))
-        grain?.let { c.drawPaint(Paint().apply { shader = BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); blendMode = BlendMode.HARD_LIGHT; alpha = if (s.dark) 110 else 150 }) }
-        if (page in 0 until count) { c.save(); if (s.rtl) c.scale(-1f, 1f, s.width / 2f, 0f); content(c, page); c.restore() }
+    fun draw(page: Int): Bitmap = draw(page, RectF(0f, 0f, style.width.toFloat(), style.height.toFloat()), 1f)
+    /** Only a [part] of the page, [k] times as large: what is seen of it through a magnifying glass. */
+    fun draw(page: Int, part: RectF, k: Float): Bitmap {
+        val s = style; val b = Bitmap.createBitmap((part.width() * k).roundToInt().coerceAtLeast(1), (part.height() * k).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888); val c = Canvas(b); c.scale(k, k); c.translate(-part.left, -part.top)
+        c.drawColor(s.paper)
+        grain?.let { c.drawPaint(Paint().apply { shader = BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT); blendMode = BlendMode.HARD_LIGHT; alpha = if (s.dark) (110 * (Color.luminance(s.paper) / .009f).coerceAtMost(1f)).toInt() else 150 }) }
+        if (page in 0 until count) { c.save(); if (s.rtl) c.scale(-1f, 1f, s.width / 2f, 0f); content(c, page, k, if (k == 1f) null else if (s.rtl) RectF(s.width - part.right, part.top, s.width - part.left, part.bottom) else part); c.restore() }
         // the page dips towards the spine
         val inner = s.two && page % 2 == 0; val w = s.width.toFloat(); val r = w * .11f
         val ink = if (s.dark) 0x000000 else 0x3A2410; fun a(n: Int) = (n shl 24) or ink
@@ -110,10 +125,10 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
     private class Page(val chapter: Int, val first: Int, val last: Int, val position: Int)
 
     private val d = style.density
-    private val side = (if (style.two) 40 else 26) * d
+    private val side = (if (style.two) 40 else 26) * d * style.margin
     private val top = style.topInset + 50 * d
     private val bottom = style.bottomInset + 46 * d
-    private val textWidth = (style.width - side * 2).roundToInt().coerceAtLeast(50).let { min(it, (620 * d * style.textPx / (20 * d)).roundToInt().coerceAtLeast(50)) }
+    private val textWidth = (style.width - side * 2).roundToInt().coerceAtLeast(50).let { if (style.margin < 1f) it else min(it, (620 * d * style.textPx / (20 * d)).roundToInt().coerceAtLeast(50)) }
     private val left = (style.width - textWidth) / 2f
     private val room = (style.height - top - bottom).coerceAtLeast(style.textPx * 2)
     private val sample = chapters.take(6).joinToString(" ") { it.body.take(1500) }; private val arabic = app.bookworm.data.Script.arabic(sample); private val urdu = arabic && app.bookworm.ui.Hands.hangs(sample, style.hand)
@@ -157,8 +172,8 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
         if (title > 0) { s.setSpan(AbsoluteSizeSpan((style.textPx * 1.6f).roundToInt()), 0, title, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); s.setSpan(TypefaceSpan(titleFace), 0, title, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         val indent = (style.textPx * 1.25f).roundToInt(); var at = if (title > 0) title + 1 else 0; var n = 0
         while (at < text.length) { val end = text.indexOf('\n', at).let { if (it < 0) text.length else it + 1 }; if (n++ > 0) s.setSpan(LeadingMarginSpan.Standard(indent, 0), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); at = end }
-        val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = this@TextPages.style.textPx; typeface = face; color = ink(dark) }
-        return StaticLayout.Builder.obtain(s, 0, s.length, p, textWidth).setLineSpacing(0f, if (urdu) 1f else if (arabic) 1.12f else 1.32f).setIncludePad(false)
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = this@TextPages.style.textPx; typeface = face; color = this@TextPages.style.letters; if (this@TextPages.style.strong > 0f) { style = Paint.Style.FILL_AND_STROKE; strokeWidth = textSize * .035f * this@TextPages.style.strong } }
+        return StaticLayout.Builder.obtain(s, 0, s.length, p, textWidth).setLineSpacing(0f, (if (urdu) 1f else if (arabic) 1.12f else 1.32f) * style.lead).setIncludePad(false)
             .setUseLineSpacingFromFallbacks(arabic).setTextDirection(if (style.rtl) android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
     }
@@ -212,8 +227,8 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
         val s = starts[p.chapter]; return pick(page, (h.from - s).coerceIn(0, texts[p.chapter].length), (h.to - s).coerceIn(0, texts[p.chapter].length), h).copy(text = h.text)
     }
 
-    override fun content(c: Canvas, page: Int) {
-        val p = pages[page]; val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = label; textSize = 13 * d; color = soft(dark); textAlign = Paint.Align.CENTER }
+    override fun content(c: Canvas, page: Int, k: Float, clip: RectF?) {
+        val p = pages[page]; val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = label; textSize = 13 * d; color = this@TextPages.style.faint; textAlign = Paint.Align.CENTER }
         val name = if (style.two && page % 2 == 1) chapters[p.chapter].title.ifEmpty { book.title } else book.title
         c.drawText(android.text.TextUtils.ellipsize(name, TextPaint(small), style.width - side * 2, android.text.TextUtils.TruncateAt.END).toString(), style.width / 2f, style.topInset + 28 * d, small)
         c.drawText("${page + 1} of $count", style.width / 2f, style.height - style.bottomInset - 18 * d, small)
@@ -233,6 +248,8 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
 /** Pages that are drawn, not typeset: their words are found by [app.bookworm.voice.Print]. */
 abstract class DrawnPages(context: Context, book: Book, style: PageStyle) : Pages(context, book, style) {
     private val print = app.bookworm.voice.Print(context, book); private val areas = java.util.concurrent.ConcurrentHashMap<Int, RectF>()
+    /** How many times nearer the print has to come to fill the screen from side to side. */
+    fun wide(page: Int, two: Boolean): Float? { val l = (page..if (two) page + 1 else page).mapNotNull { areas[it] }; val w = l.sumOf { min(it.width(), style.width.toFloat()).toDouble() }.toFloat(); return if (w <= 0) null else (style.width * (if (two) 2 else 1) / w).coerceIn(1f, 6f) }
     /** Remembers where a page's picture was put. */
     protected fun put(page: Int, r: RectF) { areas[page] = r }
     private fun full(page: Int, r: RectF): RectF? = areas[page]?.let { a -> RectF(a.left + r.left * a.width(), a.top + r.top * a.height(), a.left + r.right * a.width(), a.top + r.bottom * a.height()) }
@@ -254,18 +271,47 @@ class PdfPages(context: Context, book: Book, style: PageStyle) : DrawnPages(cont
     override fun pageAt(position: Int) = position.coerceIn(0, count - 1)
 
     // PdfRenderer can only have one page open at a time
-    override fun content(c: Canvas, page: Int) = synchronized(pdf) {
+    override fun content(c: Canvas, page: Int, k: Float, clip: RectF?): Unit = synchronized(pdf) {
         if (closed) return
+        val core = if (style.trim) core(page) else RectF(0f, 0f, 1f, 1f)
         pdf.openPage(page).use { p ->
-            val k = min(style.width.toFloat() / p.width, style.height.toFloat() / p.height); val w = (p.width * k).roundToInt().coerceAtLeast(1); val h = (p.height * k).roundToInt().coerceAtLeast(1)
-            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            val x = edge(page, w.toFloat()); put(page, RectF(x, (style.height - h) / 2f, x + w, (style.height + h) / 2f))
-            // dark pages: light and dark change places, colours keep their hue
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-                if (dark) { colorFilter = ColorMatrixColorFilter(floatArrayOf(.52f, -1.29f, -.13f, 0f, 252f, -.38f, -.39f, -.13f, 0f, 252f, -.38f, -1.29f, .77f, 0f, 252f, 0f, 0f, 0f, 1f, 0f)); blendMode = BlendMode.SCREEN } else blendMode = BlendMode.MULTIPLY
-            }
-            c.drawBitmap(b, x, (style.height - h) / 2f, paint); b.recycle()
+            val fit = min(style.width / (p.width * core.width()), style.height / (p.height * core.height())); val w = p.width * fit; val h = p.height * fit; val cw = w * core.width(); val ch = h * core.height()
+            // where the whole page would lie, and what is seen of it
+            val x = edge(page, cw) - core.left * w; val y = (style.height - ch) / 2 - core.top * h; put(page, RectF(x, y, x + w, y + h))
+            val seen = RectF(edge(page, cw), (style.height - ch) / 2, edge(page, cw) + cw, (style.height + ch) / 2); if (clip != null && !seen.intersect(clip)) return
+            val b = Bitmap.createBitmap((seen.width() * k).roundToInt().coerceAtLeast(1), (seen.height() * k).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE)
+            p.render(b, null, Matrix().apply { setScale(fit * k, fit * k); postTranslate((x - seen.left) * k, (y - seen.top) * k) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            // grey letters are drawn towards black, by themselves, so that nothing turns out darker than black
+            if (style.strong > 0f) { val g = 1 + 2.4f * style.strong; val o = 255 * (1 - g); val was = b.copy(Bitmap.Config.ARGB_8888, false); Canvas(b).drawBitmap(was, 0f, 0f, Paint().apply { blendMode = BlendMode.SRC; colorFilter = ColorMatrixColorFilter(floatArrayOf(g, 0f, 0f, 0f, o, 0f, g, 0f, 0f, o, 0f, 0f, g, 0f, o, 0f, 0f, 0f, 1f, 0f)) }); was.recycle() }
+            c.drawBitmap(b, null, seen, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = tint(); blendMode = if (dark) BlendMode.SCREEN else BlendMode.MULTIPLY }); b.recycle()
         }
+    }
+
+    /** Dark pages: light and dark change places, colours keep their hue; and the letters take the colour of the ink. */
+    private fun tint(): ColorMatrixColorFilter? {
+        val m = ColorMatrix(); val s = style; if (!s.dark && s.ink == 0) return null
+        if (s.dark) m.postConcat(ColorMatrix(floatArrayOf(.571f, -1.417f, -.143f, 0f, 252f, -.417f, -.429f, -.143f, 0f, 252f, -.417f, -1.417f, .845f, 0f, 252f, 0f, 0f, 0f, 1f, 0f)))
+        if (s.ink != 0) { val r = Color.red(s.ink); val g = Color.green(s.ink); val b = Color.blue(s.ink); m.postConcat(if (s.dark) ColorMatrix().apply { setScale(r / 255f, g / 255f, b / 255f, 1f) } else ColorMatrix(floatArrayOf(1 - r / 255f, 0f, 0f, 0f, r.toFloat(), 0f, 1 - g / 255f, 0f, 0f, g.toFloat(), 0f, 0f, 1 - b / 255f, 0f, b.toFloat(), 0f, 0f, 0f, 1f, 0f))) }
+        return ColorMatrixColorFilter(m)
+    }
+
+    // ---- without the white edges ----
+    private val cores = HashMap<Int, RectF?>()
+    /** Where there is print on a page, in parts of its size; null for an empty one. */
+    private fun print(i: Int): RectF? = cores.getOrPut(i) { pdf.openPage(i).use { p ->
+        val w = 160; val h = (160f * p.height / p.width).roundToInt().coerceIn(40, 640); val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val x = IntArray(w * h); b.getPixels(x, 0, w, 0, 0, w, h); b.recycle()
+        // scans are grey: what counts is what is darker than most of the page
+        val g = IntArray(x.size) { (Color.red(x[it]) * 3 + Color.green(x[it]) * 6 + Color.blue(x[it])) / 10 }; val most = g.sortedArray()[g.size * 7 / 10] - 34; val cols = IntArray(w); val rows = IntArray(h); for (j in g.indices) if (g[j] < most) { cols[j % w]++; rows[j / w]++ }
+        // the dark rim that a scanner leaves is no print
+        fun span(n: IntArray, across: Int): Pair<Int, Int>? { val rim = n.size / 40; val l = (rim until n.size - rim).filter { n[it] in 2..across * 9 / 10 }; return if (l.isEmpty()) null else l.first() to l.last() + 1 }
+        val a = span(cols, h); val d = span(rows, w); if (a == null || d == null) null else RectF(a.first / w.toFloat(), d.first / h.toFloat(), a.second / w.toFloat(), d.second / h.toFloat())
+    } }
+    /** The same for all left pages and for all right ones, so that the letters keep their size from page to page; a page that reaches further shows all it has. */
+    private fun core(page: Int): RectF {
+        val some = (0 until 9).map { (count - 1) * (it + 1) / 10 / 2 * 2 + page % 2 }.filter { it < count }.distinct().mapNotNull(::print); fun mid(f: (RectF) -> Float, up: Boolean) = some.map(f).sorted().let { it[if (up) it.size * 3 / 4 else it.size / 4] }
+        val own = print(page); if (some.isEmpty() && own == null) return RectF(0f, 0f, 1f, 1f)
+        val r = if (some.isEmpty()) RectF(own!!) else RectF(mid({ it.left }, false), mid({ it.top }, false), mid({ it.right }, true), mid({ it.bottom }, true)); if (own != null) r.union(own)
+        r.inset(-.022f, -.018f); r.intersect(0f, 0f, 1f, 1f); return if (r.width() < .3f || r.height() < .2f) RectF(0f, 0f, 1f, 1f) else r
     }
 
     override fun close() { super.close(); synchronized(pdf) { if (!closed) { closed = true; pdf.close(); fd.close() } } }
@@ -282,11 +328,11 @@ class ComicPages(context: Context, book: Book, style: PageStyle) : DrawnPages(co
     override val count = names.size
     override fun positionOf(page: Int) = page
     override fun pageAt(position: Int) = position.coerceIn(0, count - 1)
-    override fun content(c: Canvas, page: Int) {
+    override fun content(c: Canvas, page: Int, k: Float, clip: RectF?) {
         val bytes = try { zip.getInputStream(zip.getEntry(names[page])).use { it.readBytes() } } catch (_: IllegalStateException) { return } catch (_: java.io.IOException) { return }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o); if (o.outWidth <= 0) return
-        val k = min(style.width.toFloat() / o.outWidth, style.height.toFloat() / o.outHeight); val w = o.outWidth * k; val h = o.outHeight * k
-        val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = (1 / k).toInt().coerceAtLeast(1) }) ?: return
+        val fit = min(style.width.toFloat() / o.outWidth, style.height.toFloat() / o.outHeight); val w = o.outWidth * fit; val h = o.outHeight * fit
+        val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = (1 / (fit * k)).toInt().coerceAtLeast(1) }) ?: return
         val x = edge(page, w); val y = (style.height - h) / 2
         put(page, RectF(x, y, x + w, y + h)); c.drawBitmap(b, null, RectF(x, y, x + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG).apply { if (dark) colorFilter = LightingColorFilter(0xD0D0D0, 0) else blendMode = BlendMode.MULTIPLY }); b.recycle()
     }

@@ -34,8 +34,8 @@ internal object Shelved {
     // the letters look the same on dark pages, so those need no pages of their own
     private var since = 0L
     private fun version(c: Context): Long { if (since == 0L) since = try { c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime.coerceAtLeast(1) } catch (_: Exception) { 1L }; return since }
-    private fun key(c: Context, b: Book, s: PageStyle) = "${key(b)}|${s.copy(dark = false)}|${Build.VERSION.SDK_INT}|${Build.FINGERPRINT}|${version(c)}"
-    private fun file(c: Context, b: Book, s: PageStyle) = File(dir(c), "${name(b)}-${Integer.toHexString(s.copy(dark = false).hashCode())}.cut")
+    private fun key(c: Context, b: Book, s: PageStyle) = "${key(b)}|${s.bare}|${Build.VERSION.SDK_INT}|${Build.FINGERPRINT}|${version(c)}"
+    private fun file(c: Context, b: Book, s: PageStyle) = File(dir(c), "${name(b)}-${Integer.toHexString(s.bare.hashCode())}.cut")
     /** Four numbers for each page. */
     fun cuts(c: Context, b: Book, s: PageStyle): IntArray? = try { val f = file(c, b, s); if (!f.isFile) null else DataInputStream(f.inputStream().buffered()).use { i -> if (i.readUTF() != key(c, b, s)) null else { val x = ByteArray(i.readInt() * 4); i.readFully(x); f.setLastModified(System.currentTimeMillis()); IntArray(x.size / 4).also { ByteBuffer.wrap(x).asIntBuffer().get(it) } } } } catch (_: Exception) { null }
     fun keep(c: Context, b: Book, s: PageStyle, cuts: IntArray) { write(file(c, b, s)) { o -> o.writeUTF(key(c, b, s)); o.writeInt(cuts.size); o.write(ByteBuffer.allocate(cuts.size * 4).also { it.asIntBuffer().put(cuts) }.array()) }; tidy(c) }

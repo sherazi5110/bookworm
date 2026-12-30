@@ -48,8 +48,6 @@ interface Berth {
     fun put(l: Load, x: Float): Boolean
     /** What stands on it once ornament [id] is gone, everything else in its place. */
     fun without(id: Int): List<Thing>
-    /** Slides along by itself; false at its end. */
-    fun slide(by: Float): Boolean
 }
 
 /** Where the thing will stand: its place, which may still move, and how a book stands in it. */

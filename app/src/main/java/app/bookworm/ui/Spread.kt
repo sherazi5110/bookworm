@@ -59,6 +59,13 @@ class Spread {
         return best?.let { (s, u, v) -> Triple(s, if (s > 0) u else 1 - u, v) }
     }
 
+    /** Light on a part of a page: [side] as in [find], [r] in parts of the page as it is drawn. */
+    fun light(c: Canvas, side: Int, r: RectF, color: Int) {
+        if (w <= 0f) return; val t = if (side > 0) tr else tl; path.rewind(); val n = 12; fun at(i: Int, v: Float, first: Boolean = false) { val f = r.left + (r.right - r.left) * i / n; val u = (if (side > 0) f else 1 - f).coerceIn(0f, 1f); to(side * u * w, (v - .5f) * h, rise(u, t, low), first) }
+        for (i in 0..n) at(i, r.top, i == 0); for (i in n downTo 0) at(i, r.bottom); path.close(); fill.shader = null; fill.color = color; fill.style = Paint.Style.FILL; fill.blendMode = BlendMode.MULTIPLY; fill.strokeJoin = Paint.Join.ROUND
+        c.drawPath(path, fill); fill.blendMode = null
+    }
+
     /** The cut edges of the paper: the foot and the fore-edge, where the lower sheets reach a little further out. */
     private fun block(c: Canvas, side: Int, t: Float, low: Float, tone: Int, warm: Float) {
         val out0 = w * .012f + t * .16f; val paper = mul(tone, warm)

@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.first
 import java.io.IOException
 
 /** What is being said now: from place [from] to [to] in the book (or on [page], for drawn pages, with boxes), lasting [seconds]. */
-data class Saying(val part: Int, val from: Int, val to: Int, val page: Int, val boxes: List<Pair<Int, RectF>>, val seconds: Float, val words: List<Spoken> = emptyList())
+data class Saying(val part: Int, val from: Int, val to: Int, val page: Int, val boxes: List<Pair<Int, RectF>>, val seconds: Float, val words: List<Spoken> = emptyList(), /** What is heard behind it, and what happens in it and when. */ val bed: String? = null, val hits: List<Pair<Float, Hit>> = emptyList())
 
 /** What a place to start from means: about there; the sentence of a word that was tapped; or the first sentence that begins on a page. */
 enum class Aim { Near, Word, Page }
@@ -64,7 +64,7 @@ interface Listener { /** [within] is how far into its part of the book the sente
  * Reads a book aloud. Sentences are made a little ahead of the one being heard, so that there is never a gap between them;
  * the pauses between them are the narrator's own.
  */
-class Narrator(private val context: Context, val voices: Voices, private val scope: CoroutineScope, private val settings: () -> Settings, private val engine: Engine = Engines(context, voices), private val outlet: Outlet = Loudspeaker(), private val open: (Context, Book) -> Tale = ::tale) {
+class Narrator(private val context: Context, val voices: Voices, private val scope: CoroutineScope, private val settings: () -> Settings, private val engine: Engine = Engines(context, voices), private val outlet: Outlet = Loudspeaker(), private val open: (Context, Book) -> Tale = ::tale, desk: Desk? = null) {
     var book by mutableStateOf<Book?>(null); private set
     var playing by mutableStateOf(false); private set
     /** The first sentence is still being made. */
@@ -84,6 +84,7 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     private var sure = true
     var tongue: (Book) -> String? = { null }; var about: (Book) -> String = { "" }; /** Parts of a book the reader wants left out. */ var skips: (Book) -> List<IntRange> = { emptyList() }; var tune: (Book) -> String? = { null }
 
+    val desk: Desk = desk ?: Mixer(context, scope); private var stir: Job? = null
     val music = Music(context, scope) { m -> TRACKS[m].orEmpty().map { voices.at(it.part) to it.gain }.filter { it.first.isFile } }; private var tale: Tale? = null; private var job: Job? = null; private var at = 0 to 0; private val paused = MutableStateFlow(false)
     @OptIn(ExperimentalCoroutinesApi::class) private val work = Dispatchers.Default.limitedParallelism(1)
 
@@ -120,18 +121,19 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     fun again() = wanted?.takeIf { it.first.id == book?.id }?.let { (b, p, w) -> start(b, p, w) }
 
     private fun fail(e: Throwable) { android.util.Log.w("Bookworm", "The narrator stopped", e); problem = (e as? IOException)?.message?.takeIf { it.endsWith(".") } ?: if (e is OutOfMemoryError) "This voice needs more memory than is free. Try another one." else "The narrator stopped. Try again, or choose another voice."; rest() }
-    private fun rest() { playing = false; waiting = false; now = null; music.pause(); ListenService.update() }
+    private fun rest() { playing = false; waiting = false; now = null; quiet(); music.pause(); ListenService.update() }
 
     fun toggle() = if (playing) pause() else resume()
-    fun pause() { if (!playing) return; playing = false; paused.value = true; outlet.pause(); music.pause(); ListenService.update() }
+    fun pause() { if (!playing) return; playing = false; paused.value = true; outlet.pause(); desk.pause(); music.pause(); ListenService.update() }
     fun resume() {
         val b = book ?: return; if (playing) return; if (job?.isActive != true) { tale?.let { start(b, it.place(at.first, at.second)) } ?: start(b, 0); return }
         if (sleep.let { it != null && it != CHAPTER && it <= SystemClock.elapsedRealtime() }) sleep = null
-        playing = true; ask(); outlet.play(); paused.value = false; tunes(); ListenService.start(context)
+        playing = true; ask(); outlet.play(); desk.resume(); paused.value = false; tunes(); ListenService.start(context)
     }
-    private fun hush() { job?.cancel(); job = null; outlet.close(); now = null; trial?.cancel(); trying = null }
+    private fun hush() { job?.cancel(); job = null; outlet.close(); now = null; stir?.cancel(); desk.resume(); trial?.cancel(); trying = null }
+    private fun quiet() { stir?.cancel(); desk.stop() }
     private fun shut() { tale?.let { t -> scope.launch(Dispatchers.IO + NonCancellable) { t.close() } }; tale = null }
-    fun stop() { hush(); shut(); playing = false; waiting = false; book = null; sleep = null; need = null; music.stop(); unask(); ListenService.stop(context); scope.launch(work) { engine.close() } }
+    fun stop() { hush(); shut(); playing = false; waiting = false; book = null; sleep = null; need = null; quiet(); music.stop(); unask(); ListenService.stop(context); scope.launch(work) { engine.close() } }
 
     /** Goes back or on by a sentence. */
     fun skip(by: Int) { val l = lines; val b = book ?: return; val i = index + by; val t = tale ?: return
@@ -150,6 +152,8 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
 
     // ---- how far it is ----
     @Volatile private var mark = 0L; @Volatile private var hz = 0
+    /** How fast it reads, as chosen. */
+    val rate: Float get() = settings().pace
     /** Seconds of the sentence that have been heard. */
     val spot: Float get() = if (hz <= 0) 0f else try { ((outlet.heard - mark) / hz.toFloat()).coerceAtLeast(0f) } catch (_: IllegalStateException) { 0f }
 
@@ -160,18 +164,23 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
     private suspend fun tell(t: Tale, v: Voice) = coroutineScope {
         val queue = Channel<Line>(Channel.UNLIMITED); val ahead = MutableStateFlow(0f); val first = at
         launch(work) {
-            var part = first.first; var from = first.second; var broken = 0
+            var part = first.first; var from = first.second; var broken = 0; val director = Director(); val scenes = Director.knows(lang)
             while (part < t.parts) {
                 t.bare = settings().bare; if (part != chosen && part < t.parts - 1 && pass(t, part)) { part++; from = 0; inside = false; continue }
                 val told = t.text(part); val all = Speech.cut(told.text, lang, told.title, settings().recite); if (all.isNotEmpty() || part == t.parts - 1) {
                     var i = all.indexOfFirst { it.from >= from - 1 && it.from >= told.skip }.let { if (it >= 0) it else if (from > 0 && all.isNotEmpty() && !(fresh && part < t.parts - 1)) all.size - 1 else all.size }
                     // stopped inside a sentence: that sentence again, unless the reader has only just come to this page
                     if (!fresh && from > 0 && i > 0 && first.first == part && all[i - 1].let { it.to > from && (inside || from - it.from < 60) && it.from >= told.skip }) i--; inside = false; fresh = false
+                    // the scene was set before this place: what was said of rain a few sentences ago still holds
+                    fun scene(k: Int) = director.hear(told.text.substring(all[k].from, all[k].to), k == 0 || told.text.substring(all[k - 1].to, all[k].from).contains('\n'))
+                    if (scenes) { if (t is TextTale) director.fresh(); for (k in (i - Director.LASTS).coerceAtLeast(0) until i) scene(k) }
                     while (i < all.size) {
-                        ahead.first { it < AHEAD }; ensureActive(); val p = all[i]
+                        ahead.first { it < AHEAD }; ensureActive(); val p = all[i]; val scene = if (scenes) scene(i) else null
                         if (p.say.isEmpty()) { if (p.rest > 0) queue.send(Line(part, i, p, null, p.rest, null, all)); i++; continue }
                         val s = try { (if (p.verse == null) engine.say(p.say, lang, v) else Recital.settle(engine.say(p.say, lang, v.slow(p.verse.pace)), p.verse)).also { broken = 0 } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (++broken > 3) throw e; null }  // one sentence it cannot say must not end the book
-                        if (s != null) { val end = i == all.size - 1; val whole = t is TextTale; queue.send(Line(part, i, p, s, p.rest * settings().rest + if (end && whole) 1.2f else 0f, Saying(part, if (whole) t.place(part, p.from) else p.from, if (whole) t.place(part, p.to) else p.to, if (whole) -1 else part, t.boxes(part, p.from, p.to), s.seconds, Cues.time(told.text.substring(p.from, p.to), s, lang)), all)); ahead.value += s.seconds }
+                        if (s != null) { val end = i == all.size - 1; val whole = t is TextTale; val x = told.text.substring(p.from, p.to); val words = Cues.time(x, s, lang)
+                            val hits = scene?.hits.orEmpty().mapNotNull { h -> words.getOrNull(Cues.split(x.substring(0, h.at), lang).size)?.let { it.from to h } }; if (hits.isNotEmpty() && settings().scenes) withContext(Dispatchers.Main) { hits.forEach { desk.ready(it.second.sound) } }
+                            queue.send(Line(part, i, p, s, p.rest * settings().rest + if (end && whole) 1.2f else 0f, Saying(part, if (whole) t.place(part, p.from) else p.from, if (whole) t.place(part, p.to) else p.to, if (whole) -1 else part, t.boxes(part, p.from, p.to), s.seconds, words, scene?.bed, hits), all)); ahead.value += s.seconds }
                         i++
                     }
                 }
@@ -199,7 +208,17 @@ class Narrator(private val context: Context, val voices: Voices, private val sco
         val b = book; at = 0 to 0; rest(); if (b != null) listener?.ended(b); sleep = null; Unit
     }
 
-    private fun say(t: Tale, l: Line) { waiting = false; lines = l.lines; index = l.i; at = l.part to l.phrase.from; now = l.saying; book?.let { listener?.heard(it, t.place(l.part, l.phrase.from), l.phrase.from, t.done(l.part, l.phrase.to), l.phrase.to - l.phrase.from) } }
+    private fun say(t: Tale, l: Line) { waiting = false; lines = l.lines; index = l.i; at = l.part to l.phrase.from; now = l.saying; act(l.saying); book?.let { listener?.heard(it, t.place(l.part, l.phrase.from), l.phrase.from, t.done(l.part, l.phrase.to), l.phrase.to - l.phrase.from) } }
+
+    // ---- the scene around it ----
+    private fun act(s: Saying?) {
+        val on = settings(); stir?.cancel(); if (!on.scenes) { desk.bed(null); return }; desk.level = on.stir; desk.bed(s?.bed); val l = s?.hits.orEmpty(); if (l.isEmpty()) return
+        stir = scope.launch { for ((at, h) in l) { while (spot < at) delay(25); desk.hit(h.sound, h.gain) } }
+    }
+    /** After the sounds were turned on, off, up or down. */
+    fun staged() { val s = settings(); desk.level = s.stir; if (!s.scenes) desk.stop() else if (playing) act(now?.copy(hits = emptyList())) }
+    /** Lets the reader hear what the sounds are like. */
+    fun tryScene() { val s = settings(); desk.level = s.stir; if (!s.scenes || playing) return; taste?.cancel(); desk.ready("thunder"); desk.bed("rain-window"); taste = scope.launch { delay(3500); desk.hit("thunder", 1f); delay(7000); desk.bed(null); delay(2600); if (!playing) desk.stop() } }
 
     // ---- a sample of a voice, or of some music ----
     private var trial: Job? = null; private var taste: Job? = null

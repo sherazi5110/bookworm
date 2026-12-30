@@ -106,11 +106,15 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
             if (w == null) model.message = "Tap a word to read from there." else { aim = page; if (w.from >= 0) n.start(book, w.from, null, app.bookworm.voice.Aim.Word) else n.start(book, p.positionOf(w.page), w.spot.coerceAtLeast(0), app.bookworm.voice.Aim.Word) } }
     }
     fun turnTo(by: Int) { val l = leaves ?: return; val p = l.pages; val here = aim ?: n.now?.let { p.pageOf(it) } ?: l.goal; val to = (here + by).coerceIn(0, p.count - 1); if (to == here && by > 0) return; aim = to; l.goal = to / 2 * 2; n.start(book, p.positionOf(to), null, app.bookworm.voice.Aim.Page) }
+    // where the voice is in the book: the sentence softly, the line of it that is being said brightly
+    val open0 = leaves?.at; val said by produceState<List<Pair<Int, RectF>>>(emptyList(), now, leaves, open0, set.lit) { val l = leaves; value = if (l == null || now == null || !set.lit) emptyList() else withContext(Dispatchers.Default) { app.bookworm.reader.lines(l.pages, now) } }
+    val line by remember(now) { derivedStateOf { app.bookworm.reader.lineAt(said, if (now == null) 0f else heard.at / now.seconds.coerceAtLeast(.1f)) } }
     val scene: @Composable (Modifier) -> Unit = { m ->
         val spread = remember { Spread() }; val blur = remember { BlurMaskFilter(with(dens) { 22.dp.toPx() }, BlurMaskFilter.Blur.NORMAL) }
         Canvas(m.graphicsLayer { scaleX = rise.value; scaleY = rise.value; alpha = ((rise.value - .9f) * 14).coerceIn(0f, 1f) }.pointerInput(book.id) { detectTapGestures { touch(it, size.width.toFloat(), spread) } }.semantics { contentDescription = "${book.title}, open. Tap a word to read from there" }) {
             val l = leaves; val mv = l?.move; val q = if (mv != null) l.way.value else null; val lo = mv?.let { minOf(it.first, it.second) } ?: l?.at ?: 0; val hi = mv?.let { maxOf(it.first, it.second) } ?: l?.at ?: 0; val all = l?.pages?.count ?: 1
-            scale(if (book.rtl) -1f else 1f, 1f, center) { spread.draw(drawContext.canvas.nativeCanvas, RectF(0f, 0f, size.width, size.height), shape, (book.thicknessMm / book.widthMm.toFloat()).coerceIn(.05f, .20f), (l?.at ?: 0) / all.coerceAtLeast(1).toFloat(), l?.get(lo), l?.get(hi + 1), q, l?.get(lo + 1), l?.get(hi), cloth, tone.toArgb(), if (night) .93f else 1f, if (night) android.graphics.Color.BLACK else 0xFF3A3F4A.toInt(), blur) }
+            scale(if (book.rtl) -1f else 1f, 1f, center) { spread.draw(drawContext.canvas.nativeCanvas, RectF(0f, 0f, size.width, size.height), shape, (book.thicknessMm / book.widthMm.toFloat()).coerceIn(.05f, .20f), (l?.at ?: 0) / all.coerceAtLeast(1).toFloat(), l?.get(lo), l?.get(hi + 1), q, l?.get(lo + 1), l?.get(hi), cloth, tone.toArgb(), if (night) .93f else 1f, if (night) android.graphics.Color.BLACK else 0xFF3A3F4A.toInt(), blur)
+                if (l != null && mv == null) said.forEachIndexed { i, (page, r) -> if (page == l.at || page == l.at + 1) { val s = l.pages.style; val a = r.left / s.width; val b = r.right / s.width; spread.light(drawContext.canvas.nativeCanvas, if (page > l.at) 1 else -1, RectF(if (book.rtl) 1 - b else a, r.top / s.height, if (book.rtl) 1 - a else b, r.bottom / s.height), look.bar1.copy(alpha = if (i == line) .44f else .15f).toArgb()) } } }
             mark?.let { if (glow.value > 0f) { val r = 26.dp.toPx() * (1.25f - glow.value * .45f); drawCircle(Brush.radialGradient(0f to look.bar1.copy(alpha = .55f * glow.value), 1f to Color.Transparent, center = it, radius = r), r, it) } }
         }
     }
@@ -131,7 +135,7 @@ fun Stage(model: AppModel, book: Book, W: Dp, H: Dp, top: Dp, bottom: Dp, room: 
     val chips: @Composable (Modifier) -> Unit = { m ->
         val l = leaves; val marks = model.memory.marks[book.id].orEmpty(); val here = l?.let { it.pages.positionOf(it.at) to if (it.at + 2 < it.pages.count) it.pages.positionOf(it.at + 2) else Int.MAX_VALUE }; val on = here?.let { (a, b) -> marks.firstOrNull { it in a until b } }
         Row(m.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Pill("Voice", Icons.speak) { open = "Voice" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
+            Pill("Voice", Icons.speak) { open = "Voice" }; Pill("Music", Icons.music) { open = "Music" }; Pill("Sounds", Icons.bell) { open = "Sounds" }; Pill("Subtitles", Icons.captions) { open = "Subtitles" }; Pill("Skip", Icons.book) { open = "Skip" }
             Pill(if (set.pace == 1f) "Speed" else "${String.format(java.util.Locale.US, "%.2f", set.pace).trimEnd('0').trimEnd('.')}×", Icons.speed) { open = "Speed" }; Pill(n.sleep?.let { if (it < 0) "Chapter" else "${((it - android.os.SystemClock.elapsedRealtime()) / 60_000f).roundToInt().coerceAtLeast(1)} min" } ?: "Timer", Icons.clock, n.sleep != null) { open = "Timer" }
             Pill(if (on != null) "Marked" else "Bookmark", Icons.mark, on != null) { model.mark(book, on ?: now?.let { if (it.page >= 0) it.page else it.from } ?: here?.first ?: 0) }
         }

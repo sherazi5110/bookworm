@@ -84,7 +84,7 @@ private fun Colours(name: String, all: List<Tint>, chosen: Int, wall: Color, lig
 }
 
 /** What is new, for the update card. */
-private val NEWS = listOf("Tap any word in the book on the narrator’s screen to hear it from there; the buttons beside play turn the page", "Page numbers, running titles, covers and contents are no longer read aloud, and you can leave out any pages of a book", "Poems are recited: slower, line by line, with a silence after each verse", "Three more voices for Urdu", "Books find their own section by their details, title and first pages", "Long books open much faster, and a book in two places no longer vanishes from the other")
+private val NEWS = listOf("The library slides freely from side to side, without stopping at pages", "Go straight to any page of a book", "Zoom into PDF and picture pages with two fingers or two taps, and cut off their white edges", "Brightness, warm light, page and text colours, darker black, stronger letters, line spacing and margins", "English stories have sounds: rain, footsteps, doors, the sea", "The line being read is lit up in the book", "Subtitles no longer lose their words", "Scanned pages are read better, and an AI can read them with your own key (Settings, Integrations)", "A swipe from the edge of the screen goes back and no longer turns the page")
 
 /** Day or night, and the colour of buttons and titles. */
 @Composable
@@ -160,6 +160,7 @@ fun SettingsScreen(model: AppModel, wide: Boolean, top: Dp, bottom: Dp, room: Ba
                 { Card("Book details and covers") { LookUpSettings(model) } },
                 { Card("Dictionary") { Words("Hold any word in a book to see its meaning. It works without the internet.", 16.sp) } })),
             Triple("Narrator", Icons.speak, narratorSettings(model, lang) { lang = it }),
+            Triple("Integrations", Icons.look, integrationSettings(model)),
             Triple("Backup and update", Icons.file, listOf(
                 {
                     Card("Backup") {

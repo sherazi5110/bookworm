@@ -37,6 +37,10 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneStageTest : Walk() { @Test fun staged() = staged("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletStageTest : Walk() { @Test fun staged() = staged("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = "w892dp-h412dp-land-xhdpi") class LyingStageTest : Walk() { @Test fun lying() = lying("lying") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneRimTest : Walk() { @Test fun rims() = rims("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletRimTest : Walk() { @Test fun rims() = rims("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE, shadows = [Printed::class, PrintedPage::class]) class PhoneLookTest : Walk() { @Test fun looks() = looks("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET, shadows = [Printed::class, PrintedPage::class]) class TabletLookTest : Walk() { @Test fun looks() = looks("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFindTest : Walk() { @Test fun found() = found("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFindTest : Walk() { @Test fun found() = found("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletTwinTest : Walk() { @Test fun twins() = twins("tablet") }
@@ -97,7 +101,7 @@ abstract class Walk {
         // ---- held at the side of the screen: the next shelves come ----
         model.fill(all); settle(); shot("$p-c7"); val far = all.first { it.genre == "Mine" }; val w = rule.activity.window.decorView.width.toFloat(); val y = rule.onAllNodes(hasContentDescription("My books", true)).fetchSemanticsNodes().first().boundsInRoot.center.y
         val from = mid("Pull out ${far.title}"); rule.onRoot().performTouchInput { down(from) }; Thread.sleep(20); rule.mainClock.advanceTimeBy(560); org.robolectric.shadows.ShadowLooper.idleMainLooper(); for (i in 1..8) { rule.onRoot().performTouchInput { moveTo(from + (Offset(w - 6, y) - from) * (i / 8f)) }; rule.mainClock.advanceTimeBy(32) }
-        var n = 0; while (model.librarySide == 0 && n++ < 200) { rule.mainClock.advanceTimeBy(64) }; rule.onRoot().performTouchInput { moveTo(Offset(w / 2, y)) }; rule.mainClock.advanceTimeBy(200); shot("$p-c8-next"); rule.onRoot().performTouchInput { up() }; settle(); shot("$p-c9-there"); println("AWARD $p side ${model.librarySide} after $n: ${model.memory.homes} held ${model.held} ${model.message}"); assertEquals(1, model.librarySide)
+        var n = 0; while (model.along < 40f && n++ < 200) { rule.mainClock.advanceTimeBy(64) }; rule.onRoot().performTouchInput { moveTo(Offset(w / 2, y)) }; rule.mainClock.advanceTimeBy(200); shot("$p-c8-next"); rule.onRoot().performTouchInput { up() }; settle(); shot("$p-c9-there"); println("AWARD $p along ${model.along} after $n: ${model.memory.homes} held ${model.held} ${model.message}"); assertTrue(model.along >= 40f)
         model.held = null
         // ---- the shelf of books being read ----
         model.fill(mine + novels); settle(); model.open(mine[0], null); settle(); rule.runOnUiThread { model.closeBook() }; settle(); rule.mainClock.advanceTimeBy(3000); settle(); shot("$p-d0"); println("AWARD $p recent ${model.memory.recent}")
@@ -161,7 +165,7 @@ abstract class Walk {
         settle(); val b = model.books.first { it.title == "Treasure Island" }; val n = voice(); model.open(b, null); settle(); settle(); val first = model.memory.position[b.id] ?: 0
         rule.onRoot().performTouchInput { click(center) }; settle(); rule.onNodeWithText("Listen").performClick(); wait("it speaks") { n.now != null }; settle(); assertTrue(model.stage); shot("$p-stage-day")
         model.setNight(true); settle(); shot("$p-stage-night"); fun press(t: String) { rule.onNodeWithContentDescription(t).performClick(); settle() }
-        for (t in listOf("Voice", "Subtitles", "Music", "Skip", "Timer")) { rule.onNodeWithContentDescription(t).performScrollTo(); press(t); shot("$p-stage-${t.lowercase()}"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle() }
+        for (t in listOf("Voice", "Subtitles", "Sounds", "Music", "Skip", "Timer")) { rule.onNodeWithContentDescription(t).performScrollTo(); press(t); shot("$p-stage-${t.lowercase()}"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); settle() }
         // the buttons beside play turn pages, there and back, and the voice goes with them
         fun leaf() = rule.onAllNodes(hasText("Page ", true) and hasText(" of ", true)).fetchSemanticsNodes().firstNotNullOf { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.joinToString("") { it.text }?.takeIf { it.startsWith("Page ") } }
         val begun = n.now!!.from; val was = leaf(); press("Next page"); wait("the next page is read") { n.now != null && n.now!!.from > begun }; val then = n.now!!.from; settle(); val far0 = n.now!!.from; println("AWARD $p leaves: $was, ${leaf()}, voice $begun to $then"); shot("$p-stage-turned"); press("Previous page"); wait("back") { n.now != null && n.now!!.from < far0 }; settle()
@@ -188,6 +192,46 @@ abstract class Walk {
         val s0 = n.now!!; n.start(u, s0.to - 5, null, app.bookworm.voice.Aim.Word); wait("its own sentence") { n.now != null }; assertEquals(s0.from, n.now!!.from); model.narrator.stop(); settle(); assertFalse(model.stage)
     }
 
+    /** With Android's own swipes switched on, a finger that starts at the very edge is Android's: the page stays. Then the panel for an AI. */
+    protected fun rims(p: String) {
+        android.provider.Settings.Secure.putInt(rule.activity.contentResolver, "navigation_mode", 2)
+        settle(); val b = Book("long", "A long walk", "Nobody", "Mine", 0xFF335577.toInt(), app.bookworm.data.Format.TXT, 90, 130, 200, filePath = File(rule.activity.filesDir, "long.txt").apply { writeText("Some plain words about a long walk. ".repeat(900)) }.path); model.fill(listOf(b)); model.openAt(b, 0); settle(); settle()
+        fun page() = rule.onAllNodes(SemanticsMatcher("page") { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.any { it.startsWith("Page ") && " of " in it } == true })[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first().substringBefore('.')
+        fun drag(from: Float, by: Float) { rule.onRoot().performTouchInput { val x = if (from < 0) width + from * density else from * density; swipe(Offset(x, height * .5f), Offset(x + by * width, height * .5f), 180) }; settle(); settle() }
+        val a = page(); drag(-6f, -.6f); assertEquals("from the right edge", a, page()); drag(-60f, -.6f); val c = page(); assertNotEquals("from inside it turns", a, c)
+        drag(5f, .6f); assertEquals("from the left edge", c, page()); drag(60f, .6f); assertEquals("from inside it turns back", a, page())
+        rule.onRoot().performTouchInput { click(Offset(width - 8 * density, height * .5f)) }; settle(); settle(); assertNotEquals("a tap at the edge still turns", a, page()); println("AWARD $p rims: $a, $c, ${page()}")
+        model.closeBook(); settle(); settle(); model.tab = Tab.Settings; model.settingsTab = 3; settle(); shot("$p-ai"); rule.onAllNodesWithContentDescription("Claude").onLast().performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription("Key").performScrollTo().performTextInput("abc"); settle(); rule.onAllNodes(hasText("Save and try it") or hasContentDescription("Save and try it"))[0].assertExists(); shot("$p-ai-key"); model.setNight(true); settle(); shot("$p-ai-night")
+    }
+
+    /** Going to a page by its number, the colours and light of the pages, and printed pages brought nearer. */
+    protected fun looks(p: String) {
+        settle(); val b = Book("long", "A long walk", "Nobody", "Mine", 0xFF335577.toInt(), app.bookworm.data.Format.TXT, 90, 130, 200, filePath = File(rule.activity.filesDir, "long.txt").apply { writeText((1..240).joinToString("\n\n") { "Some plain words about a long walk in the hills, and what was seen there on day $it. The road went on, and so did we, until the evening came down over the valley." }) }.path)
+        val f = File(rule.activity.filesDir, "print.pdf"); com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(rule.activity); val t = Book("print", "Printed", "Nobody", "Mine", 0xFF773355.toInt(), app.bookworm.data.Format.PDF, 6, 130, 200, filePath = f.path)
+        com.tom_roush.pdfbox.pdmodel.PDDocument().use { d -> for (i in 0 until 6) { val pg = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(420f, 620f)); d.addPage(pg); com.tom_roush.pdfbox.pdmodel.PDPageContentStream(d, pg).use { c -> c.beginText(); c.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.TIMES_ROMAN, 11f); c.setLeading(15f); c.newLineAtOffset(90f, 480f); for (l in 0 until 24) { c.showText("Line $l of page $i, with some more words to it."); c.newLine() }; c.endText() } }; d.save(f) }
+        model.fill(listOf(b, t)); model.openAt(b, 0); settle(); settle()
+        fun page() = rule.onAllNodes(SemanticsMatcher("page") { x -> x.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.any { it.startsWith("Page ") && " of " in it } == true })[0].fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first().substringBefore('.')
+        fun press(n: String) { rule.onAllNodesWithContentDescription(n).onLast().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        fun slide(n: String, v: Float) { rule.onAllNodesWithContentDescription(n).onLast().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(v) }; settle(); Thread.sleep(120); settle() }
+        fun middle() { rule.onRoot().performTouchInput { click(center) }; settle(); rule.mainClock.advanceTimeBy(500); settle() }
+        fun colour(x: Float, y: Float): Int { val v = rule.activity.window.decorView; val pic = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); android.view.PixelCopy.request(rule.activity.window, pic, {}, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); return pic.getPixel((v.width * x).toInt(), (v.height * y).toInt()) }
+        // ---- a page by its number ----
+        middle(); shot("$p-look-panel"); press("Go to page"); rule.onNodeWithContentDescription("Page number").performTextReplacement("99999"); settle(); press("Go"); assertTrue("no such page", page().startsWith("Page 1 "))
+        rule.onNodeWithContentDescription("Page number").performTextReplacement("9"); settle(); shot("$p-look-goto"); press("Go"); assertTrue(page(), page().startsWith("Page 9 ")); println("AWARD $p went to ${page()}")
+        // ---- its look ----
+        middle(); press("Letters, light and colours"); shot("$p-look-letters"); val many = page().substringAfter("of ").toInt(); slide("Text size", 34f); assertEquals(34, model.memory.settings.points); assertTrue(page().substringAfter("of ").toInt() > many); slide("Space between lines", 1.5f); slide("Side margins", 2f); shot("$p-look-large"); slide("Text size", 20f)
+        press("Page: Sepia"); press("Text: Blue"); slide("Stronger letters", 1f); slide("Warm light", .5f); shot("$p-look-sepia"); slide("Warm light", 0f); model.settings { it.copy(darkPages = true) }; settle(); settle(); press("Page: Cocoa"); shot("$p-look-cocoa"); press("Page: Black"); press("Text: Amber"); shot("$p-look-black"); assertEquals("quite black", 0, colour(.004f, .3f) and 0xF8F8F8); slide("Brightness", .06f); assertEquals(.01f, rule.activity.window.attributes.screenBrightness, .001f); shot("$p-look-dim")
+        press("Back to the usual look"); assertEquals(-1f, rule.activity.window.attributes.screenBrightness, .001f); assertNull(model.memory.settings.inkDark); slide("Brightness", .6f); model.settings { it.copy(darkPages = false) }; press("Done"); model.closeBook(); settle(); assertEquals("the screen gets its own light back", -1f, rule.activity.window.attributes.screenBrightness, .001f)
+        // ---- a printed page, nearer ----
+        model.settings { it.copy(glow = null) }; model.openAt(t, 0); settle(); settle(); shot("$p-look-pdf"); val a = page(); rule.onRoot().performTouchInput { doubleClick(Offset(width * .5f, height * .4f)) }; settle(); Thread.sleep(400); settle(); shot("$p-look-pdf-near"); assertEquals(a, page())
+        rule.onRoot().performTouchInput { swipe(Offset(width * .4f, height * .5f), Offset(width * .55f, height * .3f), 200) }; settle(); Thread.sleep(300); settle(); shot("$p-look-pdf-moved"); assertEquals("a finger moves the page and does not turn it", a, page())
+        for (i in 0..5) if (page() == a) { rule.onRoot().performTouchInput { swipe(Offset(width * .8f, height * .5f), Offset(width * .2f, height * .5f), 200) }; settle(); Thread.sleep(150); settle() }; assertNotEquals("pushed on at its side it turns", a, page()); Thread.sleep(300); settle(); shot("$p-look-pdf-turned")
+        rule.onRoot().performTouchInput { doubleClick(center) }; settle(); val c = page(); rule.onRoot().performTouchInput { val m = center; down(0, m - Offset(60f, 0f)); down(1, m + Offset(60f, 0f)); for (i in 1..10) { updatePointerTo(0, m - Offset(60f + i * 12, 0f)); updatePointerTo(1, m + Offset(60f + i * 12, 0f)); move() }; up(0); up(1) }; settle(); Thread.sleep(400); settle(); shot("$p-look-pinched"); assertEquals(c, page())
+        middle(); rule.mainClock.advanceTimeBy(600); settle(); press("Zoom, light and colours"); press("Whole page"); press("Cut off the white edges"); settle(); Thread.sleep(300); settle(); assertTrue(model.memory.settings.trim); shot("$p-look-trim"); press("Fill the width"); settle(); model.settings { it.copy(darkPages = true, strong = .6f, inkDark = 0xFFE5B06A.toInt()) }; settle(); Thread.sleep(400); settle(); shot("$p-look-pdf-dark")
+        model.closeBook(); settle()
+    }
+
     /** The narrator's screen on a phone held sideways, with its subtitle settings. */
     protected fun lying(p: String) {
         settle(); val b = model.books.first { it.title == "Treasure Island" }; val n = voice(); model.open(b, null); settle(); settle()
@@ -198,7 +242,7 @@ abstract class Walk {
 
     /** The five parts of the settings, and a book being read aloud. */
     protected fun audio(p: String) {
-               model.tab = Tab.Settings; settle(); for ((i, n) in listOf("Appearance", "Reading", "Narrator", "Backup and update", "About").withIndex()) { rule.onAllNodes(hasText(n) or hasContentDescription(n))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); assertEquals(i, model.settingsTab); shot("$p-set-$i") }
+               model.tab = Tab.Settings; settle(); for ((i, n) in listOf("Appearance", "Reading", "Narrator", "Integrations", "Backup and update", "About").withIndex()) { rule.onAllNodes(hasText(n) or hasContentDescription(n))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); assertEquals(i, model.settingsTab); shot("$p-set-$i") }
         fun card(i: Int, name: String) { rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(i); settle(); shot("$p-set-$name") }
         model.settingsTab = 2; settle(); listOf("voices", "reads", "subtitles", "music", "albums", "sounds", "letters").forEachIndexed { i, n -> card(i, n) }; model.setNight(true); card(2, "night"); model.setNight(false)
         // no voice yet: the reader is asked to choose one
@@ -313,11 +357,12 @@ abstract class Walk {
         val left = box(name(a)); val right = box(name(c)); val mine = box(name(b)); rule.mainClock.autoAdvance = false; rule.onNodeWithContentDescription(name(b), useUnmergedTree = true).performClick(); rule.mainClock.advanceTimeBy(330); shot("$p-out"); rule.mainClock.advanceTimeBy(180); shot("$p-turning"); rule.mainClock.autoAdvance = true; shot("$p-turned")
         assertEquals(left, box(name(a))); assertEquals(right, box(name(c))); val open = box("Open ${b.title}"); assertTrue("$open $mine", open.width > mine.width * 1.8f); assertTrue("$open", open.left >= 0 && open.right <= rule.activity.window.decorView.width)
         rule.activity.onBackPressedDispatcher.onBackPressed(); settle(); assertEquals(mine, box(name(b)))
-        // ---- pushing one shelf leaves the others where they are ----
+        // ---- a push moves the whole wall, and it stays where it is left ----
         val kept = model.books; model.fill(shelf.books.map { it.copy(genre = "Mine", pages = 1400) } + (0..2).flatMap { n -> kept.map { if (it.genre == "Novels") (if (n == 0) it else it.copy(id = it.id + n, title = it.title + n, genre = "Mine")) else it.copy(id = it.id + "-$n", title = it.title + " $n", genre = "Mine", pages = 1400) } }); settle()
         val other = model.sections.first { it.key == "Novels" }.books[0]; act(rule.onAllNodes(hasText("My books"))[0]); fun there() = rule.onAllNodesWithContentDescription(name(other), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
-        val was = there(); val from = box(name(a)); val third = box(name(c))
-        rule.onNodeWithContentDescription(name(a), useUnmergedTree = true).performTouchInput { down(center); repeat(8) { moveBy(Offset(-14f, 0f)); advanceEventTime(30) }; advanceEventTime(300); up() }; settle(); assertTrue("$third ${box(name(c))}", box(name(c)).right < third.right - 40); assertEquals(third.top, box(name(c)).top); assertEquals(was, there()); assertNotNull(was)
+        fun spot(x: Book) = rule.onAllNodesWithContentDescription(name(x), useUnmergedTree = true).fetchSemanticsNodes().first().positionInRoot.x
+        val c0 = spot(c); val o0 = spot(other); val was = there(); val from = box(name(a)); val third = box(name(c))
+        rule.onNodeWithContentDescription(name(a), useUnmergedTree = true).performTouchInput { down(center); repeat(8) { moveBy(Offset(-14f, 0f)); advanceEventTime(30) }; advanceEventTime(300); up() }; settle(); assertTrue("$third ${box(name(c))}", box(name(c)).right < third.right - 40); assertEquals(third.top, box(name(c)).top); assertNotNull(was); assertEquals("all shelves go together", c0 - spot(c), o0 - spot(other), 1.5f); val stays = box(name(c)); Thread.sleep(300); settle(); assertEquals(stays, box(name(c)))
         rule.onNodeWithContentDescription(name(b), useUnmergedTree = true).performTouchInput { swipeRight(0f, 1200f, 300) }; settle(); assertEquals(from, box(name(a))); model.fill(kept.filter { x -> x.genre != "Mine" || shelf.books.take(6).any { it.id == x.id } }); settle()
         // ---- ornaments ----
         model.arrange("Mine", listOf(Thing(0, "tulips", 1), Thing(1, "lamp", 3), Thing(2, "vase", 4))); settle(); shot("$p-things"); val lamp = rule.onAllNodesWithContentDescription("Mushroom lamp")[0]; fun thing(i: Int) = model.things("Mine").first { it.id == i }
@@ -347,7 +392,7 @@ abstract class Walk {
         val all = testBooks(model.getApplication<android.app.Application>()); fun seen() = rule.onAllNodes(hasContentDescription("Pull out ", true), true).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() to it.boundsInRoot }.filter { it.second.width > 0 && it.second.height > 0 }
         fun feet() = seen().map { it.second.bottom }.distinct()
         fun near(n: String) { if (rule.onAllNodes(hasText(n)).fetchSemanticsNodes().isEmpty()) { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(n)); settle() } }
-        model.forget(); model.fill(emptyList()); shot("$p-rows-none"); rule.onAllNodes(hasText("Add your books"))[0].assertIsDisplayed()
+        model.forget(); model.fill(emptyList()); shot("$p-rows-none"); rule.onAllNodes(hasText("Your books will stand here", true))[0].assertIsDisplayed(); assertTrue(rule.onAllNodes(hasText("Add your books") or hasContentDescription("Add your books")).fetchSemanticsNodes().isEmpty())
         model.fill(all.take(3).map { it.copy(genre = "Mine") }); settle(); shot("$p-rows-few"); assertEquals(3, seen().size)
         model.fill(all); settle(); shot("$p-rows-many"); model.setNight(true); shot("$p-rows-many-night"); model.setNight(false)
         // nothing on this page scrolls up or down
@@ -366,7 +411,7 @@ abstract class Walk {
     /** A new app says hello, once, and has no books in it. */
     protected fun hello(p: String) {
         model.forget(); model.fill(emptyList()); model.settings { it.copy(met = false) }; shot("$p-hello-1"); act(rule.onAllNodesWithContentDescription("Mushroom lamp")[0]); shot("$p-hello-lit"); act(rule.onNodeWithText("Start")); shot("$p-hello-2"); act(rule.onNodeWithText("Next")); shot("$p-hello-3"); act(rule.onNodeWithText("I'll do it later"))
-        assertTrue(model.memory.settings.met); Thread.sleep(700); settle(); rule.onNodeWithText("Start").assertDoesNotExist(); assertTrue(model.books.isEmpty()); rule.onNodeWithText("Add your books").assertExists(); shot("$p-empty"); model.setNight(true); model.tab = Tab.Add; shot("$p-empty-add")
+        assertTrue(model.memory.settings.met); Thread.sleep(700); settle(); rule.onNodeWithText("Start").assertDoesNotExist(); assertTrue(model.books.isEmpty()); rule.onNodeWithText("Your books will stand here", true).assertExists(); shot("$p-empty"); model.setNight(true); model.tab = Tab.Add; shot("$p-empty-add")
     }
 
     /** The room in its other colours. */

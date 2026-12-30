@@ -1,5 +1,10 @@
 package app.bookworm
 
+import androidx.compose.runtime.mutableIntStateOf
+import app.bookworm.voice.Ai
+import app.bookworm.voice.AiTrouble
+import app.bookworm.voice.Keys
+import app.bookworm.voice.Maker
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -153,7 +158,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Back to a new app with nothing in it. */
-    @androidx.annotation.VisibleForTesting fun forget() { saving?.cancel(); memory = Memory(); reading = null; place = null; won = emptyList(); message = null; held = null; tab = Tab.Library; pushed.clear(); librarySide = 0; settingsTab = 0; stage = false; narrator.stop() }
+    @androidx.annotation.VisibleForTesting fun forget() { saving?.cancel(); memory = Memory(); reading = null; place = null; won = emptyList(); message = null; held = null; tab = Tab.Library; along = 0f; settingsTab = 0; stage = false; narrator.stop() }
 
     @androidx.annotation.VisibleForTesting fun fill(books: List<Book>) { memory = memory.copy(settings = memory.settings.copy(met = true, sort = false), imported = books, homes = books.filter { it.genre != "Mine" }.associate { it.id to it.genre }) }
 
@@ -245,7 +250,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         fun own(k: String): Section { val l = ordered(k, by[k].orEmpty()); return put(k, sectionNames.getValue(k), if (l.isEmpty()) "Your books will stand here" else if (l.size == 1) "1 book" else "${l.size} books", l) }
         val recent = memory.recent.mapNotNull { id -> all.find { it.id == id } }.take(20)
         return (if (recent.isEmpty()) emptyList() else listOf(put("Continue", "Continue reading", "Tap a book to carry on", recent))) +
-            (listOf("Mine") + sectionNames.keys.filter { it != "Mine" && it in by && it !in begun }).map(::own) +
+            ((if (all.isEmpty() || "Mine" in by) listOf("Mine") else emptyList()) + sectionNames.keys.filter { it != "Mine" && it in by && it !in begun }).map(::own) +
             put("Awards", "Your awards", if (memory.earned.isEmpty()) "The first ones to win" else "Tap a trophy to see them all", emptyList(), 6) + begun.filter { it != "Mine" }.map(::own)
     }
 
@@ -257,9 +262,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var held by mutableStateOf<Held?>(null)
     /** A question is open inside a tab, so the navigation bar steps aside. */
     var asking by mutableStateOf(false)
-    /** How far each shelf has been pushed along. */
-    val pushed = HashMap<String, Float>()
-    var librarySide = 0
+    /** How far along the shelves the reader was. */
+    var along = 0f
 
     /** Forgets where the reader has put [b], and finds its section again. */
     fun release(b: Book) { change { it.copy(homes = it.homes - b.id) }; book(b.id)?.let { sort(listOf(it)) } }
@@ -429,6 +433,43 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             override fun ended(book: Book) { if (reading?.id != book.id) turnedTo(book, memory.position[book.id] ?: 0, 1f, 1); message = "That was ${book.title}." }
         }
     }
+
+    // ---- an AI on the internet that reads scanned pages ----
+    private val keys = Keys(getApplication())
+    val maker get() = Maker.entries.firstOrNull { it.name == memory.settings.aiFrom } ?: Maker.Gemini
+    /** The companies whose key is here. */
+    var keyed by mutableStateOf(Maker.entries.filter { keys.has(it) }.toSet()); private set
+    var aiModels by mutableStateOf<List<String>>(emptyList()); private set
+    var aiBusy by mutableStateOf(false); private set
+    /** How the last try went, and what to tell the reader about it. */
+    var aiSaid by mutableStateOf<Pair<Boolean, String>?>(null); private set
+    private val counts = getApplication<Application>().getSharedPreferences("counts", android.content.Context.MODE_PRIVATE); var aiPages by mutableIntStateOf(counts.getInt("ai", 0)); private set
+    private var aiJob: Job? = null; private var complained = ""
+
+    private fun setAi() { val s = memory.settings; val m = maker; if (!s.ai || s.aiModel.isEmpty() || m !in keyed) { Ai.now = null; return }
+        Ai.told = { e -> viewModelScope.launch { if (e == null) { complained = ""; aiPages++; counts.edit().putInt("ai", aiPages).apply() } else if (e.message != complained) { complained = e.message.orEmpty(); message = "${e.message} Reading on without the AI." } } }
+        viewModelScope.launch { val k = withContext(Dispatchers.IO) { keys.get(m) }; Ai.rest = 0; Ai.now = k?.let { Ai(m, it, s.aiModel, s.aiBase) } } }
+    init { setAi() }
+    fun pickMaker(m: Maker) { if (m == maker) return; aiJob?.cancel(); aiBusy = false; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiFrom = m.name, aiModel = "") }; setAi() }
+    fun pickAi(name: String) { aiSaid = null; settings { it.copy(aiModel = name) }; setAi() }
+    fun useAi(on: Boolean) { if (on && memory.settings.aiModel.isEmpty()) { aiSaid = false to "Try it first, so that you know it works."; return }; settings { it.copy(ai = on) }; setAi() }
+    fun dropKey() { keys.drop(maker); keyed = keyed - maker; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiModel = "") }; setAi() }
+    /** Saves the key, asks what it can use, and has it read a line. */
+    fun tryAi(key: String?, base: String, name: String) {
+        val m = maker; aiBusy = true; aiSaid = null; aiJob = viewModelScope.launch {
+            try {
+                val k = key ?: withContext(Dispatchers.IO) { keys.get(m) }; if (k == null) { dropKey(); aiSaid = false to "The key could not be opened any more. Paste it again."; return@launch }
+                var model = name.ifEmpty { memory.settings.aiModel }; val other = m == Maker.Other
+                val l = try { withContext(Dispatchers.IO) { Ai(m, k, "", base).models() } } catch (e: AiTrouble) { if (other && model.isNotEmpty()) emptyList() else throw e }; if (model.isEmpty() || !other && model !in l) model = l.firstOrNull().orEmpty()
+                if (model.isEmpty()) { aiSaid = false to if (other) "Write the name of the model as well." else "This key has no model that can read pictures."; return@launch }
+                val saw = withContext(Dispatchers.IO) { Ai(m, k, model, base).read(sampleLine(), "en") }
+                if (!withContext(Dispatchers.IO) { keys.put(m, k) }) { aiSaid = false to "This device could not lock the key away, so it was not saved."; return@launch }
+                keyed = keyed + m; aiModels = l; val ok = "lighthouse" in saw.lowercase(); settings { it.copy(aiModel = model, aiBase = if (other) base else "", ai = ok) }; setAi()
+                aiSaid = ok to if (ok) "It works. Scanned pages are now read with $model." else "$model answered, but it could not read the picture. Choose another model."
+            } catch (e: AiTrouble) { aiSaid = false to e.message.orEmpty() } finally { aiBusy = false }
+        }
+    }
+    private fun sampleLine(): ByteArray { val b = android.graphics.Bitmap.createBitmap(900, 200, android.graphics.Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(b); c.drawColor(-1); c.drawText("The lighthouse stood alone.", 50f, 120f, android.graphics.Paint(1).apply { color = 0xFF000000.toInt(); textSize = 58f; typeface = android.graphics.Typeface.SERIF }); val o = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o); b.recycle(); return o.toByteArray() }
 
     /** Reads aloud from the page that begins at [position] and ends before [until]; if the narrator stopped somewhere on it, from the very sentence. */
     fun listen(b: Book, position: Int, until: Int = position) { val was = memory.heard[b.id]; if (was != null && was in position until maxOf(until, position + 1)) goOn(b) else narrator.start(b, position) }

@@ -87,29 +87,40 @@ class Print(private val context: Context, private val book: Book) : Closeable {
     private fun open() { if (pdf != null || zip != null || closed) return; val f = File(book.filePath!!); if (book.format == Format.PDF) { fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY); pdf = PdfRenderer(fd!!) } else { zip = java.util.zip.ZipFile(f); names = Formats.pictures(zip!!) } }
 
     /** Words that were read from a picture are forgotten once the page has been read again with other letters. */
-    fun known(page: Int): PageWords? = synchronized(kept) { kept[page]?.let { (by, w) -> if (by == null || File(store, "$page.${by.id}").isFile) w else { kept.remove(page); null } } }
+    fun known(page: Int): PageWords? = synchronized(kept) { kept[page]?.let { (by, w) -> if (by == null || file(page, by).isFile) w else { kept.remove(page); null } } }
 
     /** The words the file itself knows of a page. */
     fun own(page: Int): String = synchronized(this) { if (closed) "" else typed(page)?.text.orEmpty() }
 
     /** Slow: call it off the main thread. [lang] is only for pages that are pictures; without it, those come back empty. */
-    fun words(page: Int, lang: String?): PageWords {
-        val pack = lang?.let(::lettersOf); synchronized(kept) { known(page)?.let { if (pack == null || kept[page]?.first.let { by -> by == null || by == pack }) return it } }
+    fun words(page: Int, lang: String?, ai: Boolean = false): PageWords {
+        val pack = lang?.let(::lettersOf); synchronized(kept) { known(page)?.let { if (pack == null || kept[page]?.first.let { by -> by == null || by == pack && !(ai && wants(page, pack)) }) return it } }
         synchronized(this) {
             if (closed) return PageWords(emptyList())
             var w = typed(page); var by: Pack? = null; var sure = true
             // scans often carry letters guessed by a machine that did not know the script
             if (w != null && lang in RIGHT && !app.bookworm.data.Script.rtl(w.text) && w.text.count { it.isLetter() } > 40) w = null
-            if (w == null || w.text.count { it.isLetterOrDigit() } < 12) { val seen = saved(page, pack) ?: if (pack == null) { sure = false; null } else pack to seen(page, pack); if (seen != null) { by = seen.first; w = seen.second } }
+            if (w == null || w.text.count { it.isLetterOrDigit() } < 12) { val seen = saved(page, pack) ?: if (pack == null) { sure = false; null } else pack to seen(page, pack); if (seen != null) { by = seen.first; w = if (pack != null && ai) asked(page, pack, seen.second) else seen.second } }
             return (w ?: PageWords(emptyList())).also { if (sure) synchronized(kept) { kept[page] = by to it } }
         }
+    }
+
+    // ---- what an AI on the internet makes of it, for those who have turned that on ----
+    private val done = HashSet<Int>()
+    private fun wants(page: Int, by: Pack) = Ai.now != null && page !in done && android.os.SystemClock.elapsedRealtime() >= Ai.rest && !better(page, by).isFile
+    private fun asked(page: Int, by: Pack, seen: PageWords): PageWords {
+        val ai = Ai.now; if (ai == null || !wants(page, by)) return seen
+        return try {
+            open(); val b = picture(page, 2000) ?: return seen; val out = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 85, out); b.recycle(); val lang = by.langs.first(); val text = ai.read(out.toByteArray(), lang); done += page
+            val l = Ai.lay(text, seen.raw, lang in RIGHT); if (l == null) seen else { store.mkdirs(); write(better(page, by), l); Ai.told?.invoke(null); PageWords(l) }
+        } catch (e: AiTrouble) { if (e.later) Ai.rest = android.os.SystemClock.elapsedRealtime() + 5 * 60_000 else done += page; Ai.told?.invoke(e); seen } catch (_: java.io.IOException) { seen }
     }
 
     private val spoken = object : LinkedHashMap<Triple<Int, String, Boolean>, PageWords>(8, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Triple<Int, String, Boolean>, PageWords>) = size > 8 }
     /** The words of a page as they are read aloud; if [bare], without what its neighbours show to be a running title. Slow, like [words]. */
     fun told(page: Int, lang: String, bare: Boolean): PageWords {
         val key = Triple(page, lang, bare); synchronized(spoken) { spoken[key] }?.let { return it }
-        val w = words(page, lang); if (!bare) return PageWords(w.raw, null, false).also { synchronized(spoken) { spoken[key] = it } }
+        val w = words(page, lang, true); if (!bare) return PageWords(w.raw, null, false).also { synchronized(spoken) { spoken[key] = it } }
         val quick = synchronized(kept) { kept[page]?.first } == null // the file knows its own words, so more pages can be asked
         val near = (if (quick) listOf(page + 1, page + 2, page - 1, page - 2) else listOf(page + 1, page - 1)).filter { it in 0 until count }.filter { it > page || quick || page == count - 1 || known(it) != null }
         return PageWords(w.raw, near.flatMap { Sift.edges(words(it, lang).raw) }).also { synchronized(spoken) { spoken[key] = it } }
@@ -149,14 +160,15 @@ class Print(private val context: Context, private val book: Book) : Closeable {
         open(); val lang = pack.langs.first(); val dir = File(context.filesDir, "voices"); if (pack.parts.any { File(dir, it.name).length() < it.bytes }) throw NoLetters(lang); val f = File(dir, pack.parts[0].name)
         if (pack.kind == Kind.Scribe) {
             val s = scribe?.takeIf { scribeFor == pack } ?: run { scribe?.close(); scribe = null; val p = pack.parts.map { File(dir, it.name) }; Scribe(p[0], p[1], p[2], p.getOrNull(3)).also { scribe = it; scribeFor = pack } }
-            val b = picture(page) ?: return PageWords(emptyList()); val w = b.width; val h = b.height; val row = IntArray(w); val g = FloatArray(w * h)
-            for (y in 0 until h) { b.getPixels(row, 0, w, 0, y, w, 1); for (x in 0 until w) { val c = row[x]; g[y * w + x] = .299f * (c shr 16 and 255) + .587f * (c shr 8 and 255) + .114f * (c and 255) } }; b.recycle()
+            val b = picture(page) ?: return PageWords(emptyList()); val w = b.width; val h = b.height; val g = grey(b); b.recycle()
             return s.read(g, w, h).let { keep(page, pack, it); PageWords(it) }
         }
         val name = f.name.removeSuffix(".traineddata")
         val api = eye?.takeIf { eyeLang == name } ?: run { eye?.recycle(); eye = null; TessBaseAPI().also { if (!it.init(dir.path, name, TessBaseAPI.OEM_LSTM_ONLY)) { it.recycle(); throw NoLetters(lang) }; it.pageSegMode = if (book.format == Format.CBZ) TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT else TessBaseAPI.PageSegMode.PSM_AUTO; eye = it; eyeLang = name } }
         val b = picture(page) ?: return PageWords(emptyList()); val out = ArrayList<Word>()
         try {
+            // on yellow or shaded paper the letter reader takes the shadow for ink, and loses whole paragraphs
+            if (book.format == Format.PDF) { val w = b.width; val h = b.height; val g = Scribe.even(grey(b), w, h); val row = IntArray(w); for (y in 0 until h) { for (x in 0 until w) { val v = g[y * w + x].toInt(); row[x] = Color.rgb(v, v, v) }; b.setPixels(row, 0, w, 0, y, w, 1) } }
             api.setImage(b); api.utF8Text; val i = api.resultIterator
             if (i != null) { var line = -1; var block = -1; val W = TessBaseAPI.PageIteratorLevel.RIL_WORD; i.begin()
                 do {
@@ -168,18 +180,23 @@ class Print(private val context: Context, private val book: Book) : Closeable {
         keep(page, pack, out); return PageWords(out)
     }
 
+    private fun grey(b: Bitmap): FloatArray { val w = b.width; val h = b.height; val row = IntArray(w); val g = FloatArray(w * h); for (y in 0 until h) { b.getPixels(row, 0, w, 0, y, w, 1); for (x in 0 until w) { val c = row[x]; g[y * w + x] = .299f * (c shr 16 and 255) + .587f * (c shr 8 and 255) + .114f * (c and 255) } }; return g }
+
     /** The page, large enough to read small print from. */
-    private fun picture(page: Int): Bitmap? {
-        val long = 2400
+    private fun picture(page: Int, long: Int = 2400): Bitmap? {
         pdf?.let { d -> d.openPage(page).use { p -> val k = long.toFloat() / maxOf(p.width, p.height); val b = Bitmap.createBitmap((p.width * k).roundToInt().coerceAtLeast(1), (p.height * k).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); return b } }
         val z = zip ?: return null; val bytes = z.getInputStream(z.getEntry(names[page])).use { it.readBytes() }; val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o); if (o.outWidth <= 0) return null
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = (maxOf(o.outWidth, o.outHeight) / long).coerceAtLeast(1); inPreferredConfig = Bitmap.Config.ARGB_8888 })
     }
 
     // looking takes a second or more, so what was seen is written down
-    private fun keep(page: Int, by: Pack, l: List<Word>) = try { store.mkdirs(); store.listFiles { x -> x.name.startsWith("$page.") && x.name != "$page.${by.id}" }?.forEach { it.delete() }; File(store, "$page.${by.id}").writeText(JSONArray(l.map { w -> JSONArray(listOf(w.text, w.box.left.toDouble(), w.box.top.toDouble(), w.box.right.toDouble(), w.box.bottom.toDouble(), w.line, w.block)) }).toString()) } catch (_: java.io.IOException) {}
+    private fun keep(page: Int, by: Pack, l: List<Word>) = try { store.mkdirs(); store.listFiles { x -> x.name.startsWith("$page.") && x != file(page, by) }?.forEach { it.delete() }; write(file(page, by), l) } catch (_: java.io.IOException) {}
+    private fun file(page: Int, by: Pack) = File(store, "$page.${by.id}" + if (by.kind == Kind.Letters) ".2" else "")
+    /** The same page as an AI read it. */
+    private fun better(page: Int, by: Pack) = File(store, "$page.ai-${by.langs.first()}")
+    private fun write(f: File, l: List<Word>) = f.writeText(JSONArray(l.map { w -> JSONArray(listOf(w.text, w.box.left.toDouble(), w.box.top.toDouble(), w.box.right.toDouble(), w.box.bottom.toDouble(), w.line, w.block)) }).toString())
     private fun saved(page: Int, by: Pack?): Pair<Pack, PageWords>? {
-        val p = by ?: LETTERS.firstOrNull { File(store, "$page.${it.id}").isFile } ?: return null; val f = File(store, "$page.${p.id}").takeIf { it.isFile } ?: return null
+        val p = by ?: LETTERS.firstOrNull { file(page, it).isFile } ?: return null; val f = better(page, p).takeIf { it.isFile } ?: file(page, p).takeIf { it.isFile } ?: return null
         return try { val a = JSONArray(f.readText()); p to PageWords((0 until a.length()).map { i -> a.getJSONArray(i).let { w -> Word(w.getString(0), RectF(w.getDouble(1).toFloat(), w.getDouble(2).toFloat(), w.getDouble(3).toFloat(), w.getDouble(4).toFloat()), w.getInt(5), w.getInt(6)) } }) } catch (_: Exception) { null }
     }
 

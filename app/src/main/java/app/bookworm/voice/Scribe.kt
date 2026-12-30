@@ -50,19 +50,6 @@ class Scribe(finder: File, reader: File, letters: File, words: File? = null) : C
         return out
     }
 
-    /** Old paper is yellow and unevenly lit; this makes it white all over. */
-    private fun even(g: FloatArray, w: Int, h: Int): FloatArray {
-        val b = 16; val sw = (w + b - 1) / b; val sh = (h + b - 1) / b; var s = resize(g, w, h, 0f, 0f, w.toFloat(), h.toFloat(), sw, sh, false)
-        fun over(a: FloatArray, most: Boolean) = FloatArray(a.size).also { o -> for (y in 0 until sh) for (x in 0 until sw) { var v = if (most) 0f else 999f; for (j in max(0, y - 2)..min(sh - 1, y + 2)) for (i in max(0, x - 2)..min(sw - 1, x + 2)) { val q = a[j * sw + i]; v = if (most) max(v, q) else min(v, q) }; o[y * sw + x] = v } }
-        s = over(over(s, true), false)
-        repeat(3) { s = FloatArray(s.size).also { o -> for (y in 0 until sh) for (x in 0 until sw) { var v = 0f; var n = 0; for (j in max(0, y - 2)..min(sh - 1, y + 2)) for (i in max(0, x - 2)..min(sw - 1, x + 2)) { v += s[j * sw + i]; n++ }; o[y * sw + x] = v / n } } }
-        val out = FloatArray(g.size)
-        for (y in 0 until h) { val fy = ((y + .5f) / b - .5f).coerceIn(0f, sh - 1f); val y0 = fy.toInt(); val y1 = min(sh - 1, y0 + 1); val ty = fy - y0
-            for (x in 0 until w) { val fx = ((x + .5f) / b - .5f).coerceIn(0f, sw - 1f); val x0 = fx.toInt(); val x1 = min(sw - 1, x0 + 1); val tx = fx - x0
-                val p = (s[y0 * sw + x0] * (1 - tx) + s[y0 * sw + x1] * tx) * (1 - ty) + (s[y1 * sw + x0] * (1 - tx) + s[y1 * sw + x1] * tx) * ty; out[y * w + x] = (g[y * w + x] / max(p, 40f) * 250f).coerceIn(0f, 255f) } }
-        return out
-    }
-
     // ---- where the lines are ----
     private fun find(g: FloatArray, w: Int, h: Int): List<Line> {
         val k = min(1f, (if (max(w, h) > 1900) 1600f else 1280f) / max(w, h)); val rh = max(32, (h * k / 32).roundToInt() * 32); val rw = max(32, (w * k / 32).roundToInt() * 32)
@@ -151,6 +138,18 @@ class Scribe(finder: File, reader: File, letters: File, words: File? = null) : C
     companion object {
         private const val LOW = -1e9f; private const val BEAM = 14; private const val RARE = -18f
         private fun add(a: Float, b: Float) = if (a <= LOW) b else if (b <= LOW) a else max(a, b) + ln(1f + exp(-abs(a - b)))
+        /** Old paper is yellow and unevenly lit; this makes it white all over. */
+        fun even(g: FloatArray, w: Int, h: Int): FloatArray {
+            val b = 16; val sw = (w + b - 1) / b; val sh = (h + b - 1) / b; var s = resize(g, w, h, 0f, 0f, w.toFloat(), h.toFloat(), sw, sh, false)
+            fun over(a: FloatArray, most: Boolean) = FloatArray(a.size).also { o -> for (y in 0 until sh) for (x in 0 until sw) { var v = if (most) 0f else 999f; for (j in max(0, y - 2)..min(sh - 1, y + 2)) for (i in max(0, x - 2)..min(sw - 1, x + 2)) { val q = a[j * sw + i]; v = if (most) max(v, q) else min(v, q) }; o[y * sw + x] = v } }
+            s = over(over(s, true), false)
+            repeat(3) { s = FloatArray(s.size).also { o -> for (y in 0 until sh) for (x in 0 until sw) { var v = 0f; var n = 0; for (j in max(0, y - 2)..min(sh - 1, y + 2)) for (i in max(0, x - 2)..min(sw - 1, x + 2)) { v += s[j * sw + i]; n++ }; o[y * sw + x] = v / n } } }
+            val out = FloatArray(g.size)
+            for (y in 0 until h) { val fy = ((y + .5f) / b - .5f).coerceIn(0f, sh - 1f); val y0 = fy.toInt(); val y1 = min(sh - 1, y0 + 1); val ty = fy - y0
+                for (x in 0 until w) { val fx = ((x + .5f) / b - .5f).coerceIn(0f, sw - 1f); val x0 = fx.toInt(); val x1 = min(sw - 1, x0 + 1); val tx = fx - x0
+                    val p = (s[y0 * sw + x0] * (1 - tx) + s[y0 * sw + x1] * tx) * (1 - ty) + (s[y1 * sw + x0] * (1 - tx) + s[y1 * sw + x1] * tx) * ty; out[y * w + x] = (g[y * w + x] / max(p, 40f) * 250f).coerceIn(0f, 255f) } }
+            return out
+        }
         private fun sign(c: Char) = Character.getType(c) == Character.NON_SPACING_MARK.toInt()
         private fun bare(s: String) = buildString(s.length) { for (c in s) if (Character.isLetter(c)) append(c) }
         private val AS_IS = Regex("[0-9A-Za-z\u06F0-\u06F9\u0660-\u0669]+(?:[.,:/٫٬-][0-9A-Za-z\u06F0-\u06F9\u0660-\u0669]+)*"); private const val PAIRS = "()[]{}<>«»"
