@@ -236,9 +236,9 @@ fun NavBar(tab: Tab, wide: Boolean, modifier: Modifier = Modifier, onPick: (Tab)
             pill.frame; pill.size(size.width / density, size.height / density); val r = size.height / 2; val d = density; val shape = pill.outline(d); val pad = 16.dp.toPx(); val lamp = light.lamp(); val canBend = back != null && Build.VERSION.SDK_INT >= 31
             shade.cast(this, size, r, look.shadow.copy(alpha = .7f), 20.dp, 30.dp, (-12).dp); shade.cast(this, size, r, look.shadow.copy(alpha = .22f), 10.dp, 40.dp, (-8).dp)
             clipPath(shape) {
-                if (canBend) skin.draw(this, back!!, at, size, r, 26.dp.toPx().coerceAtMost(r), pill.push, 2.4.dp.toPx(), lamp, pad = pad)
+                if (canBend) skin.draw(this, back!!, at, size, r, 26.dp.toPx().coerceAtMost(r), pill.push, 2.4.dp.toPx(), lamp, pad = pad, gleam = look.gleam)
                 val tint = look.mix(Color.White, Color(20, 20, 23)); val k = if (canBend) 1f else 1.7f; val a = Offset(-pad, -pad); val b = Size(size.width + 2 * pad, size.height + 2 * pad)
-                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .16f), .34f to tint.copy(alpha = .40f * k), 1f to tint.copy(alpha = .30f * k)), a, b)
+                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .16f * (1 - .6f * look.night)), .34f to tint.copy(alpha = .40f * k), 1f to tint.copy(alpha = .30f * k)), a, b)
                 // light from the shelves gathers in the bottom of the glass, brightest under the drop
                 fun pool(x: Float, w: Float, alpha: Float) = drawOval(Brush.radialGradient(listOf(look.pool.copy(alpha = alpha), look.pool.copy(alpha = 0f)), Offset(x, size.height + 2.dp.toPx()), w), Offset(x - w, size.height - 24.dp.toPx()), Size(w * 2, 40.dp.toPx()))
                 pool((pill.left + pill.right) / 2 * d, 78.dp.toPx(), .8f); pool(size.width * .14f, 80.dp.toPx(), .45f); pool(size.width * .88f, 80.dp.toPx(), .45f)
@@ -251,9 +251,9 @@ fun NavBar(tab: Tab, wide: Boolean, modifier: Modifier = Modifier, onPick: (Tab)
                 val drop = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, CornerRadius(q))) }
                 shade.cast(this, s, q, look.shadow.copy(alpha = .55f), 6.dp, 13.dp, (-4).dp)
                 clipPath(drop) {
-                    if (canBend) lens.draw(this, back!!, at + Offset(x, y), s, q, 20.dp.toPx().coerceAtMost(q), 1 + (pill.push - 1) * 1.5f, .4.dp.toPx(), lamp)
+                    if (canBend) lens.draw(this, back!!, at + Offset(x, y), s, q, 20.dp.toPx().coerceAtMost(q), 1 + (pill.push - 1) * 1.5f, .4.dp.toPx(), lamp, gleam = look.gleam)
                     val on = look.chipOn.copy(alpha = 1f)
-                    drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = .28f), .38f to on.copy(alpha = .36f), 1f to on.copy(alpha = .56f), start = Offset(w * .2f, 0f), end = Offset(w * .7f, h)), size = s)
+                    drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = .28f * (1 - .6f * look.night)), .38f to on.copy(alpha = .36f), 1f to on.copy(alpha = .56f), start = Offset(w * .2f, 0f), end = Offset(w * .7f, h)), size = s)
                     drawOval(Brush.radialGradient(listOf(look.glow.copy(alpha = .75f), look.glow.copy(alpha = 0f)), Offset(w / 2, h), w * .5f), Offset(0f, h * .6f), Size(w, h * .6f))
                 }
                 rim2.draw(this, drop, s, look, light)

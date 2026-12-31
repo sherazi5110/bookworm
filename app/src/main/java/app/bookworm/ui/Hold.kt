@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import app.bookworm.AppModel
 import app.bookworm.Held
 import app.bookworm.data.Book
+import kotlinx.coroutines.launch
 
 /** What opens when something on a shelf is held. */
 @Composable
@@ -96,10 +97,17 @@ private fun PieceCard(model: AppModel, section: String, id: Int?, at: Int, room:
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Flat("Add another", Modifier.weight(1f), Icons.add, 24.dp) { more = true }; Flat("Remove", Modifier.weight(1f), Icons.bin, 24.dp) { model.removeThing(section, now.id); onClose() } }
         }
         Chips(ORNAMENTS_GROUPS, group, padding = 18.dp) { group = it }
+        val own = ORNAMENTS_GROUPS[group] == "Figurines"; var busy by remember { mutableStateOf(false) }; var got by remember { mutableIntStateOf(0) }; val scope = rememberCoroutineScope(); fun choose(key: String, o: Ornament) { if (now == null) model.addThing(section, key, at) else if (more) model.addThing(section, key, now.at, now.id) else model.changeThing(section, now.id) { it.copy(kind = key, lit = it.lit && o.lights) }; onClose() }
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { busy = true; val l = model.addOwn(u); busy = false; if (l.size == 1) THINGS[l[0]]?.let { choose(l[0], it) } else got = l.size } }
+        if (own) Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(10.dp)) {
+            Words(if (busy) "Cutting out the figures…" else if (got > 1) "$got figurines are ready. Tap one to put it on the shelf." else "Choose a picture of figures you like. A plain background is taken off, and each figure on the picture becomes an ornament of its own. They stay on this device.", 15.sp, color = LocalLook.current.soft)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { MainButton("Choose a picture", Modifier.weight(1f), Icons.picture) { if (!busy) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                if (kind?.file != null && !more) Flat("Delete this one", Modifier.weight(1f), Icons.bin, 24.dp) { model.dropOwn(now.kind); onClose() } }
+        }
         Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Grid(THINGS.values.count { it.group == ORNAMENTS_GROUPS[group] }, 92.dp) { i ->
                 val (key, o) = THINGS.entries.filter { it.value.group == ORNAMENTS_GROUPS[group] }[i]
-                key(key) { Pick(o.name, !more && now?.kind == key, { if (now == null) model.addThing(section, key, at) else if (more) model.addThing(section, key, now.at, now.id) else model.changeThing(section, now.id) { it.copy(kind = key, lit = it.lit && o.lights) }; onClose() }) { Box(Modifier.size(76.dp), Alignment.BottomCenter) { Figure(o, 0f, Modifier.fit(o, 74.dp)) } } }
+                key(key) { Pick(o.name, !more && now?.kind == key, { choose(key, o) }) { Box(Modifier.size(76.dp), Alignment.BottomCenter) { Figure(o, 0f, Modifier.fit(o, 74.dp)) } } }
             }
         }
     }

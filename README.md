@@ -49,6 +49,7 @@ Something is wrong, or you have an idea? Use Settings, Help, Report a problem in
 - Books are sorted into sections by their details, title and first pages
 - Reads scanned Urdu, Persian and Arabic pages, on the device or with an AI and your own key
 - Covers, spines and shelves to dress as you like
+- Lamps, plants, clocks and figurines cut out of your own pictures for the shelves, with light under the glass in any colour
 - Dictionary, highlights, awards and backup, all on the device
 - A log of what the app did, kept on the device, and problem reports that become issues here; names of books and files are taken out first
 

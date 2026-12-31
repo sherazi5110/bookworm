@@ -221,8 +221,8 @@ fun Library(model: AppModel, wide: Boolean, low: Boolean, width: Dp, height: Dp,
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Column(Modifier.fillMaxSize().graphicsLayer { clip = true; shape = Tower }.scrollable(wall.state, Orientation.Horizontal, enabled = carry.load == null)) {
                 for (r in 0 until rows) key(r) { Box(Modifier.fillMaxWidth().height(rowH)) {
-                    ShelfGlass(S, width, rowH)
-                    for (i in r until shelves.size step rows) key(shelves[i].key) { ShelfRow(model, shelves[i], S, width, rowH, if (shelves[i].key.substringBefore('#') == called.first) called.second else 0, r == 0, wall, starts[i], long[i], popped, carry) { popped = it } }
+                    CompositionLocalProvider(LocalLook provides LocalLook.current.shelf(r)) { ShelfGlass(S, width, rowH, r == 0) }
+                    for (i in r until shelves.size step rows) key(shelves[i].key) { CompositionLocalProvider(LocalLook provides LocalLook.current.shelf(r)) { ShelfRow(model, shelves[i], S, width, rowH, if (shelves[i].key.substringBefore('#') == called.first) called.second else 0, r == 0, wall, starts[i], long[i], popped, carry) { popped = it } } }
                 } }
             }
             // where on the wall this is
@@ -241,10 +241,11 @@ private val Tower = androidx.compose.foundation.shape.GenericShape { size, _ -> 
 
 /** The glass of one shelf, with its strip of light. It looks the same all along, so it stays where it is while everything on it slides by. */
 @Composable
-private fun ShelfGlass(S: Float, width: Dp, rowH: Dp) {
+private fun ShelfGlass(S: Float, width: Dp, rowH: Dp, top: Boolean) {
     val look = LocalLook.current; val light = LocalLight.current; val u = S * LocalDensity.current.density; val view = width.value / S; val GLASS = rowH.value / S - FOOT
     val p = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }; val blurs = remember(S) { HashMap<Int, android.graphics.BlurMaskFilter>() }
-    Canvas(Modifier.offset(y = ((GLASS - 90) * S).dp).wrapContentSize(Alignment.TopStart, true).size(width, (250f * S).dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * u, 0f); shelf(90f, u, look, light.x, p, blurs, view + 28, -70f); drawContext.canvas.restore() }
+    if (top && look.melts && look.night > 0f) Canvas(Modifier.offset(y = (-34).dp).wrapContentSize(Alignment.TopStart, true).size(width, (GLASS * S).dp + 34.dp)) { roomLight(look) }
+    Canvas(Modifier.offset(y = ((GLASS - 90) * S).dp).wrapContentSize(Alignment.TopStart, true).size(width, (90f * S).dp + rowH).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * u, 0f); shelf(90f, u, look, light.x, p, blurs, view + 28, -70f, rowH.value / S - 17f); drawContext.canvas.restore() }
 }
 
 @Composable
@@ -390,7 +391,7 @@ private fun PieceOnShelf(e: Stands.Piece, on: Float, onTap: () -> Unit, onHold: 
         // where it touches the glass: narrow and dark while it stands, wide and pale while it is held up
         val y = size.height - 1.5f.dp.toPx() + 7.dp.toPx() * up; val r = size.width * (.42f + .10f * up); val flat = (3.dp.toPx() + 3.dp.toPx() * up) / r
         scale(1f, flat, Offset(size.width / 2, y)) { drawCircle(Brush.radialGradient(0f to look.shadow.copy(alpha = .85f - .45f * up), .7f to look.shadow.copy(alpha = .5f - .3f * up), 1f to Color.Transparent, center = Offset(size.width / 2, y), radius = r), r, Offset(size.width / 2, y)) }
-    }) { picture("res${e.it.picture}") { resource(e.it.picture, 640) }?.let { Mirrored(it, (e.it.h * LocalShelf.current).dp, up) }; Figure(e.it, on, Modifier.fillMaxSize()) }
+    }) { picture(e.it.art) { ornament(e.it, 640) }?.let { Mirrored(it, (e.it.h * LocalShelf.current).dp, up) }; Figure(e.it, on, Modifier.fillMaxSize()) }
 }
 
 /** What the glass shows of the thing that stands on it: its foot, upside down, fading. [h] is how tall the thing is drawn. */
@@ -477,6 +478,7 @@ private fun ShelfBook(b: Book, th: Dp, cw: Dp, h: Dp, big: Float, on: Boolean, n
     }
     Box((if (on) Modifier.clearAndSetSemantics {} else Modifier.semantics { contentDescription = "Pull out ${b.title}" }).then(press).size(th, h)) {
         if (!near) Box(Modifier.graphicsLayer { translationY = -5.dp.toPx() * up }) { Face(spine, th, h, b, warm, lying < 0) }
+        if (look.night > 0f) Box(Modifier.size(th, h).graphicsLayer { alpha = 1 - out(); translationY = -5.dp.toPx() * up }.drawBehind { if (lying < 0) fromAbove(look, BlendMode.SrcOver) else drawRect(Color.Black.copy(alpha = .16f * look.night)) })
         if (lying >= 0) Box(Modifier.size(th, h).graphicsLayer { alpha = 1 - out(); if (hangs(b)) scaleX = -1f }.background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .62f), .10f to Color.Black.copy(alpha = .30f), .38f to Color.Black.copy(alpha = .07f), .56f to Color.Transparent, .84f to Color.Transparent, 1f to Color.Black.copy(alpha = .26f))))  // where it meets its neighbours
     }
     if (near && !gone) Canvas(Modifier.zIndex(-.1f).size(th, h)) {
@@ -512,6 +514,7 @@ private fun Opened(model: AppModel, e: Stands.Opened, S: Float, onHold: () -> Un
         .drawBehind { softShadow(4.dp.toPx(), look.shadow, 12.dp.toPx(), 6.dp.toPx(), .5f) }) {
         if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = if (look.night > 0) ColorFilter.tint(lerp(Color.White, look.washed(look.lit(Color(0xFFE0BC98)), .22f), look.night), BlendMode.Modulate) else null)
         else Box(Modifier.fillMaxSize().background(Color(b.color)).semantics { contentDescription = b.title })
+        if (look.night > 0f) Canvas(Modifier.fillMaxSize()) { fromAbove(look, BlendMode.SrcOver, .7f) }
         if (img != null) Mirrored(img, (e.h * S).dp)
         // a slip across the foot of the cover
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding((5 * S).dp).background(Color(0xD9101018), androidx.compose.foundation.shape.RoundedCornerShape((9 * S).dp)).padding(horizontal = (7 * S).dp, vertical = (5 * S).dp).semantics(mergeDescendants = true) { contentDescription = done(b, done) }, Arrangement.spacedBy((3 * S).dp)) {

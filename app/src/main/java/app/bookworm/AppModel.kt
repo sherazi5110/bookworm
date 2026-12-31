@@ -201,7 +201,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun work(done: String, f: suspend () -> Unit) { if (working) return; working = true; viewModelScope.launch { message = try { f(); done } catch (e: CancellationException) { throw e } catch (e: ImportProblem) { e.message } catch (e: Exception) { Journal.trouble(done, e); "That did not work. Check that there is enough room, then try again." } finally { working = false } } }
     fun backUpTo(uri: Uri) = work("Backup saved.") { val m = memory; withContext(Dispatchers.IO) { (getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { backup.write(it, m) } } }
     private suspend fun become(get: () -> Memory) {
-        val now = memory; val m = withContext(Dispatchers.IO) { get() }; narrator.stop(true)
+        val now = memory; val m = withContext(Dispatchers.IO) { get().also { app.bookworm.ui.Own.load(getApplication()) } }; narrator.stop(true)
         reading = null; detail = null; saving?.cancel(); memory = m.copy(settings = m.settings.copy(folder = now.settings.folder), open = null); fonts.refresh(); withContext(Dispatchers.IO) { store.save(memory) }
     }
     fun restore(uri: Uri) = work("Everything is back.") { become { (getApplication<Application>().contentResolver.openInputStream(uri) ?: throw ImportProblem("That file could not be opened.")).use(backup::read) } }
@@ -470,7 +470,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         wire(); voices.arrived = { p -> val n = narrator.need; if (n != null && (if (n is Need.Comics) p.id == COMIC.id else n.lang in p.langs)) carryOn() }
     }
 
+    /** Makes ornaments of what is on one of the reader's own pictures. */
+    suspend fun addOwn(uri: Uri): List<String> = withContext(Dispatchers.IO) { app.bookworm.ui.Own.add(getApplication(), uri) }.also { if (it.isEmpty()) message = "That picture could not be opened." }
+    /** Throws such an ornament away, wherever it stands. */
+    fun dropOwn(key: String) { change { m -> m.copy(things = m.things.mapValues { (_, l) -> l.filter { it.kind != key } }) }; viewModelScope.launch(Dispatchers.IO) { app.bookworm.ui.Own.remove(getApplication(), key) } }
+
     private fun wire() {
+        app.bookworm.ui.Own.load(getApplication())
         narrator.tongue = { memory.tongues[it.id] }; narrator.about = { b -> memory.facts[b.id]?.let { "${it.language} ${it.title} ${it.author}" }.orEmpty() }; narrator.tune = { memory.tunes[it.id] }; narrator.skips = { memory.skips[it.id].orEmpty() }
         // what the reader has chosen is not changed again
         narrator.turned = { b, right -> if (b.id !in memory.sides && b.rtl != right) { turnRound(b, right); if (reading?.id == b.id) reading = book(b.id); if (detail?.id == b.id) detail = book(b.id); message = if (right) "This one is read from right to left, so its pages turn that way now." else "This one is read from left to right, so its pages turn that way now." } }

@@ -33,15 +33,19 @@ import kotlin.math.sin
  * [bulb] is where a lamp shines from. [flames] are the tips of its wicks, [flame] how tall a flame is. [face] is the middle of a
  * clock's face and its radius as a part of the width.
  */
-class Ornament(val name: String, val group: String, val picture: Int, val w: Float, val h: Float, val bulb: Offset? = null, val flames: List<Offset> = emptyList(), val flame: Float = 0f, val face: Triple<Float, Float, Float>? = null) {
+class Ornament(val name: String, val group: String, val picture: Int, val w: Float, val h: Float, val bulb: Offset? = null, val flames: List<Offset> = emptyList(), val flame: Float = 0f, val face: Triple<Float, Float, Float>? = null, val file: String? = null) {
+    /** What its picture is called among the pictures. */
+    val art get() = file ?: "res$picture"
     val lights get() = bulb != null || flames.isNotEmpty()
     val source get() = bulb ?: flames.firstOrNull()?.let { f -> Offset(flames.map { it.x }.average().toFloat(), f.y - flame * .4f) } ?: Offset(.5f, .5f)
 }
 
 private fun of(name: String, group: String, picture: Int, h: Float, ratio: Float, bulb: Offset? = null, flames: List<Offset> = emptyList(), flame: Float = 0f, face: Triple<Float, Float, Float>? = null) = Ornament(name, group, picture, h * ratio, h, bulb, flames, flame, face)
-val ORNAMENTS_GROUPS = listOf("Lights", "Plants", "Pots", "Clocks", "Other")
+val ORNAMENTS_GROUPS = listOf("Lights", "Figurines", "Plants", "Pots", "Clocks", "Other")
 
-val THINGS: Map<String, Ornament> = linkedMapOf(
+/** All ornaments there are, with the ones the reader has made. */
+val THINGS: Map<String, Ornament> get() = Own.whole ?: SHIPPED
+internal val SHIPPED: Map<String, Ornament> = linkedMapOf(
     "lamp" to Ornament("Mushroom lamp", "Lights", R.drawable.lamp, 109f, 117.33f, Offset(.5f, 0.282f)),
     "globe" to Ornament("Ball lamp", "Lights", R.drawable.globe, 83f, 74.33f, Offset(.5f, 0.429f)),
     "diya" to of("Diya", "Lights", R.drawable.o_diya, 38f, 2.421f, flames = listOf(Offset(.948f, .058f)), flame = .68f),
@@ -62,13 +66,13 @@ val THINGS: Map<String, Ornament> = linkedMapOf(
 
 /** The picture of an ornament with what is alive in it: a bulb that lights up, flames, and the hands of a clock. [on] runs from 0 to 1. */
 @Composable
-fun Figure(o: Ornament, on: Float, modifier: Modifier = Modifier) = key(o.picture) {
-    val look = LocalLook.current; val img = picture("res${o.picture}") { resource(o.picture, 640) }
+fun Figure(o: Ornament, on: Float, modifier: Modifier = Modifier) = key(o.art) {
+    val look = LocalLook.current; val img = picture(o.art) { ornament(o, 640) }
     if (img != null) Box(modifier) {
         val night = if (look.isNight) look.washed(look.lit(Color(0xFFD6D6DA)), .26f) else Color.White; val off = if (o.lights) lerp(night, Color(.80f, .80f, .86f), .4f) else night
         val tone = lerp(off, Color.White, on.coerceIn(0f, 1f))
-        Image(img, null, Modifier.fillMaxSize().graphicsLayer { compositingStrategy = if (o.lights) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
-            drawContent()
+        Image(img, null, Modifier.fillMaxSize().graphicsLayer { compositingStrategy = if (o.lights || look.night > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
+            drawContent(); fromAbove(look, BlendMode.SrcAtop, 1 - on)
             if (o.lights && on > 0f) { // the light inside shows through the shade, the wax or the panes
                 val c = Offset(size.width * o.source.x, size.height * (if (o.bulb != null) o.source.y else o.flames.minOf { it.y } + .05f)); val r = if (o.bulb != null) size.minDimension * .62f else size.height * .55f
                 drawRect(Brush.radialGradient(0f to Color(0xFFFFF6D8).copy(alpha = .95f * on), .35f to Color(0xFFFFDC96).copy(alpha = .62f * on), 1f to Color(0xFFFFB45A).copy(alpha = 0f), center = c, radius = r), blendMode = BlendMode.SrcAtop)

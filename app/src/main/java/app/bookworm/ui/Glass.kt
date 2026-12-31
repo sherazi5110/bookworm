@@ -61,6 +61,7 @@ uniform float pad;
 uniform float radius;
 uniform float depth;
 uniform float push;
+uniform float gleam;
 uniform float2 lamp;
 
 half4 main(float2 xy) {
@@ -81,7 +82,7 @@ half4 main(float2 xy) {
     half grey = dot(c.rgb, half3(.213, .715, .072));
     c.rgb = clamp(mix(half3(grey), c.rgb, 1.4), 0., 1.);
     float facing = dot(n, lamp);
-    c.rgb += half3(half(m * (max(0., facing) * .30 + max(0., -facing) * .20)));
+    c.rgb += half3(half(m * gleam * (max(0., facing) * .30 + max(0., -facing) * .20)));
     c.rgb *= half(1. - m * .10 * (1. - abs(facing)));
     return half4(clamp(c.rgb, 0., 1.), c.a);
 }
@@ -173,22 +174,22 @@ class Pane(private val layer: GraphicsLayer) {
     private var shader: Any? = null; private var key: Any? = null
 
     /** Draws the lens over [size], letting [pad] more show around it for outlines that move. */
-    fun draw(s: DrawScope, back: Backdrop, at: Offset, size: Size, radius: Float, depth: Float, push: Float, blur: Float, lamp: Offset, kind: Kind = Kind.Pane, pad: Float = 0f) = with(s) {
+    fun draw(s: DrawScope, back: Backdrop, at: Offset, size: Size, radius: Float, depth: Float, push: Float, blur: Float, lamp: Offset, kind: Kind = Kind.Pane, pad: Float = 0f, gleam: Float = 1f) = with(s) {
         val full = Size(size.width + pad * 2, size.height + pad * 2); val px = IntSize(ceil(full.width).toInt(), ceil(full.height).toInt()); if (px.width <= 0 || px.height <= 0) return@with
-        val now = listOf(px, radius, depth, (push * 50).toInt(), blur, (lamp.x * 40).toInt(), (lamp.y * 40).toInt(), kind)
+        val now = listOf(px, radius, depth, (push * 50).toInt(), blur, (lamp.x * 40).toInt(), (lamp.y * 40).toInt(), kind, (gleam * 50).toInt())
         if (now != key && Build.VERSION.SDK_INT >= 31) {
             key = now
-            layer.renderEffect = (if (Build.VERSION.SDK_INT >= 33) effect(full, pad, radius, depth, push, blur, lamp, kind) else RenderEffect.createBlurEffect(9.dp.toPx(), 9.dp.toPx(), Shader.TileMode.CLAMP)).asComposeRenderEffect()
+            layer.renderEffect = (if (Build.VERSION.SDK_INT >= 33) effect(full, pad, radius, depth, push, blur, lamp, kind, gleam) else RenderEffect.createBlurEffect(9.dp.toPx(), 9.dp.toPx(), Shader.TileMode.CLAMP)).asComposeRenderEffect()
         }
         layer.record(size = px) { back.draw(this, at - Offset(pad, pad)) }
         translate(-pad, -pad) { drawLayer(layer) }
     }
 
     @RequiresApi(33)
-    private fun DrawScope.effect(full: Size, pad: Float, radius: Float, depth: Float, push: Float, blur: Float, lamp: Offset, kind: Kind): RenderEffect {
+    private fun DrawScope.effect(full: Size, pad: Float, radius: Float, depth: Float, push: Float, blur: Float, lamp: Offset, kind: Kind, gleam: Float): RenderEffect {
         val r = shader as? RuntimeShader ?: RuntimeShader(when (kind) { Kind.Pane -> PANE; Kind.Hammered -> HAMMERED; Kind.Fluted -> FLUTED }).also { shader = it }
         r.setFloatUniform("size", full.width, full.height); r.setFloatUniform("lamp", lamp.x, lamp.y)
-        if (kind == Kind.Pane) { r.setFloatUniform("pad", pad); r.setFloatUniform("radius", radius); r.setFloatUniform("depth", depth.coerceAtLeast(1f)); r.setFloatUniform("push", push) } else r.setFloatUniform("cell", if (kind == Kind.Hammered) 13.dp.toPx() else 15.dp.toPx())
+        if (kind == Kind.Pane) { r.setFloatUniform("pad", pad); r.setFloatUniform("radius", radius); r.setFloatUniform("depth", depth.coerceAtLeast(1f)); r.setFloatUniform("push", push); r.setFloatUniform("gleam", gleam) } else r.setFloatUniform("cell", if (kind == Kind.Hammered) 13.dp.toPx() else 15.dp.toPx())
         val lens = RenderEffect.createRuntimeShaderEffect(r, "behind")
         return if (blur > .3f) RenderEffect.createChainEffect(lens, RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)) else lens
     }
@@ -214,9 +215,9 @@ class Rim {
                 sweep(.46f, .42f, 0f to w(0f), .08f to w(.6f), .19f to w(0f), .37f to Color(140, 235, 255).copy(alpha = .34f), .47f to w(0f), .57f to Color(255, 190, 150).copy(alpha = .55f), .68f to w(0f), .9f to w(.25f), 1f to w(0f)),
             )
         }
-        val turn = light.x * 46f + light.y * 20f; val c = drawContext.canvas.nativeCanvas; val p = path.asAndroidPath()
-        fun stroke(i: Int, from: Float, width: Float, blur: Boolean) { m.setRotate(from - 90 + turn, size.width * if (i == 0) .54f else .46f, size.height * if (i == 0) .52f else .42f); shaders[i].setLocalMatrix(m); line.shader = shaders[i]; line.strokeWidth = width; line.alpha = (255 * strength * if (blur) .17f else 1f).toInt().coerceIn(0, 255); c.drawPath(p, line) }
-        clipPath(path) { for (w in SOFT) stroke(2, 288f, w.toPx(), true); stroke(0, 20f, 2.8.dp.toPx(), false); stroke(1, 288f, 3.2.dp.toPx(), false) }
+        val n = look.night; val bright = strength * look.edges * (1 - .52f * n); val haze = .17f * (1 - .62f * n); val turn = light.x * 46f + light.y * 20f; val c = drawContext.canvas.nativeCanvas; val p = path.asAndroidPath()
+        fun stroke(i: Int, from: Float, width: Float, blur: Boolean) { val cx = size.width * if (i == 0) .54f else .46f; val cy = size.height * if (i == 0) .52f else .42f; m.setRotate(from - 90 + turn, cx, cy); m.postScale((size.width / size.height).coerceIn(.2f, 12f), 1f, cx, cy); shaders[i].setLocalMatrix(m); line.shader = shaders[i]; line.strokeWidth = width; line.alpha = (255 * bright * if (blur) haze else 1f).toInt().coerceIn(0, 255); c.drawPath(p, line) }
+        clipPath(path) { for (w in SOFT) stroke(2, 288f, w.toPx(), true); stroke(0, 20f, 2.8.dp.toPx(), false); stroke(1, 288f, (3.2f - 1.2f * n).dp.toPx(), false) }
     }
 }
 
@@ -242,7 +243,7 @@ fun Modifier.glass(radius: Dp = 28.dp, tint: Color = Color.Unspecified, blur: Dp
         }
         val push = 1f + (motion?.let { abs(it.squash) * 1.1f } ?: 0f)
         clipPath(shape) {
-            if (back != null && Build.VERSION.SDK_INT >= 31) { pane.draw(this, back, at, size, r, depth.toPx().coerceAtMost(size.minDimension / 2), push, blur.toPx(), light.lamp(), kind); drawRect(color) }
+            if (back != null && Build.VERSION.SDK_INT >= 31) { pane.draw(this, back, at, size, r, depth.toPx().coerceAtMost(size.minDimension / 2), push, blur.toPx(), light.lamp(), kind, gleam = look.gleam); drawRect(color) }
             else drawRect(color.copy(alpha = (color.alpha * 1.9f).coerceAtMost(.93f)))
             if (kind == Kind.Pane) sheen(light, look)
         }
@@ -255,7 +256,7 @@ fun Modifier.sheet(radius: Dp, tint: Color = Color.Unspecified, blur: Dp = 1.4.d
 
 /** The room reflected in a flat pane: bright at the corner by the lamp, clear in the middle. It slides as the lamp moves. */
 fun DrawScope.sheen(light: Light, look: Look) {
-    val k = if (look.isNight) .55f else 1f; val d = light.x * .28f; fun w(a: Float) = Color.White.copy(alpha = a * k)
+    val k = (1 - .72f * look.night) * look.edges.coerceAtMost(1.2f); val d = light.x * .28f; fun w(a: Float) = Color.White.copy(alpha = a * k)
     drawRect(Brush.linearGradient(0f to w(.30f), .16f to w(.20f), .38f to w(.05f), .62f to w(.03f), 1f to w(.16f), start = Offset(size.width * d, 0f), end = Offset(size.width * (.75f + d), size.height + size.width * .3f)))
 }
 

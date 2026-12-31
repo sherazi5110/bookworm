@@ -63,6 +63,8 @@ data class Settings(
     val glow: Float? = null, val warm: Float = 0f, // the screen's brightness while reading, null for the device's own; how warm its light is
     val points: Int = 0, val lead: Float = 1f, val margin: Float = 1f, val trim: Boolean = false, val comic: Int = 0, // letters of a size of their own, room between the lines and beside them; printed pages without their white edges; comics page by page (0), panel by panel (1) or as one long strip (2)
     val lookUp: Boolean = false, // new books are looked up on the internet by themselves
+    val dayOwn: Int? = null, val darkOwn: Int? = null, val edges: Float = 1f, // colours of the reader's own for buttons and titles, used when day or dark is -1; how brightly the rims of the glass shine
+    val second: Int? = null, val blend: Int = 0, // another colour for the light under the shelves: not used (0), what the first one fades into (1), or that of every other shelf (2)
 )
 
 /**

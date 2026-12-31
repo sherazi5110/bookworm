@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,8 +69,8 @@ internal fun Choice(name: String, note: String, on: Boolean, plain: Boolean = tr
 /** Drops of colour to choose from. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Colours(name: String, all: List<Tint>, chosen: Int, wall: Color, light: Color, onPick: (Int) -> Unit) {
-    val look = LocalLook.current; Words("$name: ${all.getOrElse(chosen) { all[0] }.name}", 17.sp, weight = FontWeight.SemiBold)
+private fun Colours(name: String, all: List<Tint>, chosen: Int, own: Int?, wall: Color, light: Color, onOwn: (Int) -> Unit, onPick: (Int) -> Unit) {
+    val look = LocalLook.current; Words("$name: ${if (chosen < 0) "Your own" else all.getOrElse(chosen) { all[0] }.name}", 17.sp, weight = FontWeight.SemiBold)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         all.forEachIndexed { i, t ->
             val j = rememberJelly(); val on = i == chosen
@@ -80,11 +81,13 @@ private fun Colours(name: String, all: List<Tint>, chosen: Int, wall: Color, lig
                 if (on) drawCircle(look.text, r + 3.5.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.2.dp.toPx()))
             }
         }
+        Bulb("$name, a colour of your own", null, chosen < 0) { onOwn(own ?: light.toArgb()) }
     }
+    if (chosen < 0) Mixer(own ?: light.toArgb()) { onOwn(it) }
 }
 
 /** What is new, for the update card. */
-private val NEWS = listOf("The narrator starts sooner, no longer stops half way, and leaves out no first lines", "Manga: read from the right, with different voices for the characters", "With your own AI key, comics get the right speakers, names, feelings and sounds", "You can help to improve Bookworm: Settings, Help. Nothing is shared unless you say yes", "The first version for everyone to test. Tell us how it is under Settings, Help", "More sounds: the call to prayer, reciting, prayers, sutras, bugles and bagpipes", "Settings, Help: a log of what the app does, and a report that goes straight to GitHub when something is wrong", "Scanned comics are read aloud on the full screen: the balloon being read is lit, tap for the player", "The narrator finds the order of the balloons by itself, gives each character a voice and keeps it; put it right under Who speaks", "Comics have sounds too: a painted BOOM is heard", "Over 200 sounds for stories: trains, planes, crowds, laughter, tears, fights, animals, church bells, monks, ghosts, magic, instruments and more. Hear them all, and turn off what you do not want, under Settings, Narrator", "Comics find their own section, title and issue", "A large voice model on your own computer, such as Qwen3-TTS, can read your books in a tone that suits them (Settings, Integrations)", "A section for comics and manga, which also opens CBR and CB7 files", "Read comics page by page, panel by panel or as one long strip, from either side", "Comics are read aloud: a narrator for the captions and other voices for the speakers. Change them under Who speaks", "English poems run on where their sentences do, and old words such as lov’d, heav’n and i’ th’ are said whole", "The library slides freely from side to side, without stopping at pages", "Go straight to any page of a book", "Zoom into PDF and picture pages with two fingers or two taps, and cut off their white edges", "Brightness, warm light, page and text colours, darker black, stronger letters, line spacing and margins", "English stories have sounds: rain, footsteps, doors, the sea", "The line being read is lit up in the book", "Subtitles no longer lose their words", "Scanned pages are read better, and an AI can read them with your own key (Settings, Integrations)", "A swipe from the edge of the screen goes back and no longer turns the page")
+private val NEWS = listOf("Light under the shelves that looks real: it falls on the wall and the books and fades. Twelve moods, a second colour, 22 colours and your own (Settings, Appearance)", "Many more colours for buttons and titles, and any colour of your own", "Calmer glass in the dark, and a slider for how much its edges shine", "Your own figurines on the shelves: choose a picture, and every figure on it is cut out by itself. Hold an empty place on a shelf and choose Figurines", "The narrator starts sooner, no longer stops half way, and leaves out no first lines", "Manga: read from the right, with different voices for the characters", "With your own AI key, comics get the right speakers, names, feelings and sounds", "You can help to improve Bookworm: Settings, Help. Nothing is shared unless you say yes", "The first version for everyone to test. Tell us how it is under Settings, Help", "More sounds: the call to prayer, reciting, prayers, sutras, bugles and bagpipes", "Settings, Help: a log of what the app does, and a report that goes straight to GitHub when something is wrong", "Scanned comics are read aloud on the full screen: the balloon being read is lit, tap for the player", "The narrator finds the order of the balloons by itself, gives each character a voice and keeps it; put it right under Who speaks", "Comics have sounds too: a painted BOOM is heard", "Over 200 sounds for stories: trains, planes, crowds, laughter, tears, fights, animals, church bells, monks, ghosts, magic, instruments and more. Hear them all, and turn off what you do not want, under Settings, Narrator", "Comics find their own section, title and issue", "A large voice model on your own computer, such as Qwen3-TTS, can read your books in a tone that suits them (Settings, Integrations)", "A section for comics and manga, which also opens CBR and CB7 files", "Read comics page by page, panel by panel or as one long strip, from either side", "Comics are read aloud: a narrator for the captions and other voices for the speakers. Change them under Who speaks", "English poems run on where their sentences do, and old words such as lov’d, heav’n and i’ th’ are said whole", "The library slides freely from side to side, without stopping at pages", "Go straight to any page of a book", "Zoom into PDF and picture pages with two fingers or two taps, and cut off their white edges", "Brightness, warm light, page and text colours, darker black, stronger letters, line spacing and margins", "English stories have sounds: rain, footsteps, doors, the sea", "The line being read is lit up in the book", "Subtitles no longer lose their words", "Scanned pages are read better, and an AI can read them with your own key (Settings, Integrations)", "A swipe from the edge of the screen goes back and no longer turns the page")
 
 /** Day or night, and the colour of buttons and titles. */
 @Composable
@@ -92,32 +95,66 @@ fun RoomChoices(model: AppModel) {
     val set = model.memory.settings
     Choice("Dark theme", "A light wall by day, a black one at night", set.night, false) { model.setNight(it) }
     Words("Colour of buttons and titles", 17.sp, weight = FontWeight.SemiBold)
-    Colours("By day", DAYS, set.day, Color(0xFF2F6BDC), Color(0xFF7EB2FA)) { i -> model.settings { it.copy(day = i, night = false, darkPages = false) } }
-    Colours("At night", NIGHTS, set.dark, Color(0xFFC8752E), Color(0xFFFFC078)) { i -> model.settings { it.copy(dark = i, night = true, darkPages = true) } }
+    Colours("By day", DAYS, set.day, set.dayOwn, Color(0xFF2F6BDC), Color(0xFF7EB2FA), { c -> model.settings { it.copy(day = -1, dayOwn = c, night = false, darkPages = false) } }) { i -> model.settings { it.copy(day = i, night = false, darkPages = false) } }
+    Colours("At night", NIGHTS, set.dark, set.darkOwn, Color(0xFFC8752E), Color(0xFFFFC078), { c -> model.settings { it.copy(dark = -1, darkOwn = c, night = true, darkPages = true) } }) { i -> model.settings { it.copy(dark = i, night = true, darkPages = true) } }
+    Dial("Shine on the edges of the glass", set.edges, 0f..2f, { if (it < .02f) "None" else "${(it * 100).toInt()}%" }) { v -> model.settings { it.copy(edges = if (v < .02f) 0f else if (v in .95f..1.05f) 1f else v) } }
     Choice("Dim lights", "Darker shelves at night, for AMOLED screens", set.dim) { on -> model.settings { if (on) it.copy(dim = true, night = true, darkPages = true) else it.copy(dim = false) } }
 }
 
 /** Colours for the light under the shelves; null is white. */
-private val LIGHTS = listOf("White" to null, "Candle" to 0xFFFFB866, "Amber" to 0xFFFF8A2B, "Red" to 0xFFFF4A3D, "Pink" to 0xFFFF6FB5, "Purple" to 0xFFA468FF, "Blue" to 0xFF4C7DFF, "Ice" to 0xFF6FD0FF, "Turquoise" to 0xFF2FE0C8, "Green" to 0xFF57E07A)
+private val LIGHTS = listOf("White" to null, "Warm white" to 0xFFFFDDB0, "Cool white" to 0xFFDCE8FF, "Candle" to 0xFFFFB866, "Gold" to 0xFFFFC93C, "Amber" to 0xFFFF8A2B, "Coral" to 0xFFFF7A59, "Red" to 0xFFFF4A3D, "Ruby" to 0xFFE0143C, "Rose" to 0xFFFF5C86, "Pink" to 0xFFFF6FB5, "Magenta" to 0xFFFF4FE0, "Purple" to 0xFFA468FF,
+    "Violet" to 0xFF7C4DFF, "Indigo" to 0xFF4B4BFF, "Blue" to 0xFF4C7DFF, "Sky" to 0xFF45B6FF, "Ice" to 0xFF6FD0FF, "Turquoise" to 0xFF2FE0C8, "Mint" to 0xFF8CF5C6, "Green" to 0xFF57E07A, "Lime" to 0xFFB8F23A)
+
+/** Ready-made light: the first colour, the second one, how they go together, and how bright they are. */
+private class Mood(val name: String, val a: Long?, val b: Long?, val blend: Int, val power: Float = 1f)
+private val MOODS = listOf(Mood("Plain white", null, null, 0), Mood("Candlelight", 0xFFFFA24D, 0xFFB03A1E, 1), Mood("Sunset", 0xFFFF6A3D, 0xFF7A35D8, 1, 1.05f), Mood("Neon", 0xFFFF2E7E, 0xFF2F5BFF, 2, 1.05f), Mood("Dusk", 0xFFFF5C9E, 0xFF4036C8, 1), Mood("Northern lights", 0xFF3DF2A0, 0xFF5A3DF0, 1),
+    Mood("Deep sea", 0xFF35D0FF, 0xFF1433B8, 1), Mood("Forest", 0xFFB8E86A, 0xFF0E6E4A, 1), Mood("Cherry blossom", 0xFFFFB0CC, 0xFFC2348E, 1, .9f), Mood("Arcade", 0xFF27E0E6, 0xFFE838D8, 2), Mood("Fireside", 0xFFFF7A1F, 0xFF9C1414, 1), Mood("Moonlight", 0xFFCFE0FF, 0xFF2C4A9E, 1, .7f))
 
 /** The strip of light under every shelf at night, with a piece of shelf to see it on. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShelfLight(model: AppModel) {
     val set = model.memory.settings; val look = LocalLook.current; val light = LocalLight.current; var own by rememberSaveable { mutableStateOf(set.strip != null && LIGHTS.none { it.second?.toInt() == set.strip }) }
+    var own2 by rememberSaveable { mutableStateOf(set.second != null && LIGHTS.none { it.second?.toInt() == set.second }) }
     fun pick(c: Int?) = model.settings { it.copy(strip = c, night = true, darkPages = true) }
+    fun pick2(c: Int) = model.settings { it.copy(second = c, night = true, darkPages = true) }
     val p = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }; val blurs = remember { HashMap<Int, android.graphics.BlurMaskFilter>() }; val seen = remember(look) { look.at(1f) }
-    CompositionLocalProvider(LocalLook provides seen) { BoxWithConstraints(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(22.dp)).background(Color.Black)) {
+    CompositionLocalProvider(LocalLook provides seen) { BoxWithConstraints(Modifier.fillMaxWidth().height(if (seen.turns) 210.dp else 150.dp).clip(RoundedCornerShape(22.dp)).background(Color.Black)) {
         val w = maxWidth.value; val at = listOf(w * .16f, w * .84f)
-        Brackets(34f, at, 1f, false, { 0f }, Modifier.fillMaxSize()); androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * density, 0f); shelf(34f, density, seen, light.x, p, blurs, w + 28, -70f); drawContext.canvas.restore() }; Brackets(34f, at, 1f, true, { 0f }, Modifier.fillMaxSize())
+        for (i in 0..if (seen.turns) 1 else 0) CompositionLocalProvider(LocalLook provides seen.shelf(i)) { val y = 34f + i * 90; val here = seen.shelf(i)
+            Brackets(y, at, 1f, false, { 0f }, Modifier.fillMaxSize()); androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * density, 0f); shelf(y, density, here, light.x, p, blurs, w + 28, -70f, if (seen.turns) 73f else 100f); drawContext.canvas.restore() }; Brackets(y, at, 1f, true, { 0f }, Modifier.fillMaxSize()) }
     } }
-    val name = if (own) "Your own" else LIGHTS.firstOrNull { it.second?.toInt() == set.strip }?.first ?: "Your own"; Words("Colour: $name", 17.sp, weight = FontWeight.SemiBold)
+    val mood = MOODS.firstOrNull { it.a?.toInt() == set.strip && it.blend == set.blend && (it.blend == 0 || it.b?.toInt() == set.second) }
+    Words("Moods", 17.sp, weight = FontWeight.SemiBold)
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (m in MOODS) Lamps(m.name, Color(m.a ?: 0xFFF4F5F8), m.b?.let { Color(it) }, m.blend == 2, m === mood) {
+        own = false; own2 = false; model.settings { it.copy(strip = m.a?.toInt(), second = m.b?.toInt() ?: it.second, blend = m.blend, power = m.power, night = true, darkPages = true) } } }
+    val name = if (own) "Your own" else LIGHTS.firstOrNull { it.second?.toInt() == set.strip }?.first ?: mood?.name ?: "Your own"; Words("Colour: $name", 17.sp, weight = FontWeight.SemiBold)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         for ((n, c) in LIGHTS) { val on = !own && c?.toInt() == set.strip; Bulb("$n light", c?.let { Color(it) } ?: Color(0xFFF4F5F8), on) { own = false; pick(c?.toInt()) } }
         Bulb("A colour of your own", null, own) { own = true; if (set.strip == null) pick(0xFFA468FF.toInt()) }
     }
     if (own) Mixer(set.strip ?: -1, light = false) { pick(it) }
+    Words("Second colour", 17.sp, weight = FontWeight.SemiBold)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { listOf("None", "Melts into", "Every other shelf").forEachIndexed { i, n -> Flat(n, Modifier.weight(if (i == 2) 1.5f else 1f), pad = 2.dp, main = set.blend == i, radius = 24.dp) { model.settings { it.copy(blend = i, second = it.second ?: 0xFF7A35D8.toInt(), night = true, darkPages = true) } } } }
+    if (set.blend > 0) { FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        for ((n, c) in LIGHTS) if (c != null) Bulb("$n as second colour", Color(c), !own2 && c.toInt() == set.second) { own2 = false; pick2(c.toInt()) }
+        Bulb("A second colour of your own", null, own2) { own2 = true } }
+        if (own2) Mixer(set.second ?: -1, light = false) { pick2(it) } }
     Dial("Brightness", set.power, 0f..1.6f, { if (it < .02f) "Off" else "${(it * 100).toInt()}%" }) { v -> model.settings { it.copy(power = if (v < .02f) 0f else if (v in .96f..1.04f) 1f else v, night = true, darkPages = true) } }
+}
+
+/** A small wall with the light of a mood on it, to choose from. */
+@Composable
+private fun Lamps(name: String, a: Color, b: Color?, turns: Boolean, on: Boolean, onTap: () -> Unit) {
+    val look = LocalLook.current; val j = rememberJelly(); val l = remember(a, b, turns) { Look(1f, strip = a, second = b, turns = turns) }
+    Column(Modifier.width(104.dp).jelly(j, .08f).tap(name, onTap).semantics { selected = on }, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
+            for (i in 0..1) { val y = size.height * (.12f + i * .46f); val e = l.shelf(i); val h = size.height * (if (i == 0) .46f else .42f)
+                drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(*Array(9) { k -> val f = k / 8f; f to e.light(.62f * .02f / (.02f + f * f), .14f) }, startY = y, endY = y + h), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, h)); drawRect(androidx.compose.ui.graphics.lerp(e.light(14f), Color.White, .4f), androidx.compose.ui.geometry.Offset(0f, y - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 1.5.dp.toPx())) }
+            if (on) drawRoundRect(look.text, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
+        }
+        Words(name, 14.sp, lines = 1, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+    }
 }
 
 /** A glowing drop of one colour, or of all of them when [c] is null. */

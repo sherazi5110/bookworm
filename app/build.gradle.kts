@@ -13,8 +13,8 @@ android {
         applicationId = "app.bookworm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.1"
+        versionCode = 15
+        versionName = "0.2"
         ndk { abiFilters += "arm64-v8a" }
         // Where notes about problems go, for readers who allow it: "learn.url" in local.properties. Without it the app never asks and sends nothing.
         val own = Properties().apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) } }

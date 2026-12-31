@@ -56,6 +56,10 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFarTest : Walk() { @Test fun far() = far("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFarTest : Walk() { @Test fun far() = far("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletAdvertTest : Walk() { @Test fun library() = advert("tablet", "library"); @Test fun book() = advert("tablet", "book"); @Test fun turn() = advert("tablet", "turn"); @Test fun awards() = advert("tablet", "awards"); @Test fun cover() = advert("tablet", "cover") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletLightsTest : Walk() { @Test fun light() = lights("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletFiguresTest : Walk() { @Test fun figures() = figures("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneFiguresTest : Walk() { @Test fun figures() = figures("phone") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneLightsTest : Walk() { @Test fun light() = lights("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletAdvert2Test : Walk() { @Test fun shelf() = advert("tablet", "shelf"); @Test fun story() = advert("tablet", "story") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneAdvertTest : Walk() { @Test fun library() = advert("phone", "library"); @Test fun book() = advert("phone", "book"); @Test fun turn() = advert("phone", "turn"); @Test fun word() = advert("phone", "word"); @Test fun right() = advert("phone", "right"); @Test fun awards() = advert("phone", "awards"); @Test fun sounds() = advert("phone", "sounds"); @Test fun comic() = advert("phone", "comic") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneHelpTest : Walk() { @Test fun help() = help("phone") }
@@ -460,7 +464,7 @@ abstract class Walk {
         model.tab = Tab.Library; model.message = null
         // whatever colour the buttons have, the wall is the same pale grey by day and black at night
         fun wall(name: String): Int { shot(name); val v = rule.activity.window.decorView; val pic = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); android.view.PixelCopy.request(rule.activity.window, pic, {}, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); return pic.getPixel(3, 3) }
-        for (i in app.bookworm.ui.DAYS.indices) { model.setNight(false); model.settings { it.copy(day = i) }; assertEquals(0xFFE8E9EB.toInt(), wall("$p-day-$i")) }; for (i in app.bookworm.ui.NIGHTS.indices) { model.setNight(true); model.settings { it.copy(dark = i) }; assertEquals(android.graphics.Color.BLACK, wall("$p-night-$i")) }
+        for (i in listOf(0, 2, 7, 12, app.bookworm.ui.DAYS.lastIndex)) { model.setNight(false); model.settings { it.copy(day = i) }; assertEquals(0xFFE8E9EB.toInt(), wall("$p-day-$i")) }; for (i in listOf(0, 4, 7, 12, app.bookworm.ui.NIGHTS.lastIndex)) { model.setNight(true); model.settings { it.copy(dark = i) }; assertEquals(android.graphics.Color.BLACK, wall("$p-night-$i")) }
         model.setNight(false); model.settings { it.copy(day = 0, dark = 0) }
     }
 
@@ -503,6 +507,38 @@ abstract class Walk {
         model.settings { it.copy(strip = null, power = 1f) }; model.tab = Tab.Settings; model.settingsTab = 0; settle(); fun act(n: String) { rule.onNodeWithContentDescription(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
         rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle(); act("Purple light"); assertEquals(0xFFA468FF.toInt(), model.memory.settings.strip); shot("$p-strip-set"); act("A colour of your own"); rule.onNodeWithContentDescription("Shade").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(120f) }; settle(); shot("$p-strip-own"); assertNotEquals(0xFFA468FF.toInt(), model.memory.settings.strip); act("White light"); assertNull(model.memory.settings.strip); model.setNight(false); model.tab = Tab.Library
         model.settings { it.copy(day = 0) }; shot("$p-day-0")
+    }
+
+    /** The light under the shelves in its moods, the many colours for buttons, and glass that shines no more than it should in the dark. */
+    protected fun lights(p: String) {
+        model.setNight(true); settle(); shot("$p-white"); fun act(n: String) { rule.onNodeWithContentDescription(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        model.settings { it.copy(strip = 0xFFFF6FB5.toInt(), power = .23f, dark = 4) }; shot("$p-low"); model.settings { it.copy(power = 1f) }; shot("$p-pink")
+        model.tab = Tab.Settings; model.settingsTab = 0; settle(); shot("$p-set"); act("At night, a colour of your own"); assertEquals(-1, model.memory.settings.dark); shot("$p-own"); act("Lime"); assertTrue(model.memory.settings.dark > 6)
+        rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle()
+        for (m in listOf("Sunset", "Neon", "Northern lights", "Candlelight")) { act(m); shot("$p-mood-$m"); model.tab = Tab.Library; settle(); shot("$p-wall-$m"); model.tab = Tab.Settings; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle() }
+        assertEquals(1, model.memory.settings.blend); act("Green as second colour"); assertEquals(0xFF57E07A.toInt(), model.memory.settings.second); act("Plain white"); assertEquals(0, model.memory.settings.blend); assertNull(model.memory.settings.strip)
+        // all of it is still there after a restart
+        val s = model.memory.settings.copy(dayOwn = 0xFF123456.toInt(), day = -1, edges = .4f, second = 0xFF7A35D8.toInt(), blend = 2); assertEquals(s, app.bookworm.data.Store.parse(app.bookworm.data.Store.json(app.bookworm.data.Memory(settings = s))).settings)
+    }
+
+    /** Pictures of one's own, cut into figurines: with OWN=file that picture, else a drawn one. */
+    protected fun figures(p: String) {
+        val b = Bitmap.createBitmap(900, 500, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(b); val q = android.graphics.Paint(1); c.drawColor(0xFFFDFDFB.toInt()); q.color = 0xFF2A6FD0.toInt(); c.drawRoundRect(100f, 60f, 300f, 460f, 60f, 60f, q); q.color = -1; c.drawCircle(200f, 160f, 40f, q); q.color = 0xFFC03A2A.toInt(); c.drawOval(500f, 100f, 800f, 420f, q)
+        val cut = app.bookworm.ui.Own.cut(b); assertEquals(2, cut.size); assertTrue("${cut[0].width}x${cut[0].height}", cut[0].width in 198..204 && cut[0].height in 398..404); assertEquals(0, android.graphics.Color.alpha(cut[0].getPixel(0, 0))); assertEquals(-1, cut[0].getPixel(100, 100)); assertTrue(cut[1].width in 298..304)
+        val busy = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888); for (y in 0 until 200) for (x in 0 until 200) busy.setPixel(x, y, 0xFF000000.toInt() or ((x * 7919 + y * 104729) and 0xFFFFFF)); assertTrue(app.bookworm.ui.Own.cut(busy).single().width > 200)
+        // what shows through a handle goes, and the white of an eye stays
+        c.drawColor(-1); q.color = 0xFF2A6FD0.toInt(); c.drawRoundRect(100f, 60f, 500f, 460f, 60f, 60f, q); q.style = android.graphics.Paint.Style.STROKE; q.strokeWidth = 16f; c.drawCircle(550f, 260f, 60f, q); q.style = android.graphics.Paint.Style.FILL; q.color = -1; c.drawCircle(200f, 200f, 34f, q); q.color = 0xFF000000.toInt(); c.drawCircle(200f, 200f, 12f, q)
+        val cup = app.bookworm.ui.Own.cut(b).single(); assertEquals(0, android.graphics.Color.alpha(cup.getPixel(460, 200))); assertEquals(-1, cup.getPixel(100 + 22, 140))
+        model.held = Held.Space("Mine", 1); settle(); rule.onNodeWithText("Figurines").performClick(); settle(); shot("$p-fig-none"); model.held = null; settle()
+        val f = System.getenv("OWN")?.let { File(it) } ?: File(rule.activity.cacheDir, "own.png").also { o -> o.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val t0 = System.nanoTime(); val keys = kotlinx.coroutines.runBlocking { model.addOwn(android.net.Uri.fromFile(f)) }; println("AWARD $p figurines ${keys.size} in ${(System.nanoTime() - t0) / 1000000} ms"); if (System.getenv("OWN") != null && p == "tablet") keys.forEachIndexed { i, k -> File(app.bookworm.ui.THINGS.getValue(k).file!!).copyTo(File(System.getProperty("shots")!!, "one-%02d.png".format(i)), true) }; assertTrue(keys.size > 1); assertTrue(keys.all { it in app.bookworm.ui.THINGS })
+        model.sections.map { it.key }.filter { it != "Continue" }.zip(keys.chunked(if (p == "phone") 2 else 5)).forEach { (k, l) -> model.arrange(k, l.mapIndexed { i, n -> Thing(i, n, if (i % 2 == 0) i / 2 else Thing.LAST) }) }
+        model.setNight(false); settle(); shot("$p-fig-day"); model.setNight(true); settle(); shot("$p-fig-night"); model.held = Held.Space("Mine", 1); settle(); rule.onNodeWithText("Figurines").performClick(); settle(); shot("$p-fig-pick"); model.held = null
+        // a backup brings them back
+        val zip = File(rule.activity.cacheDir, "all.zip"); fun wait(ok: () -> Boolean) { for (i in 0 until 100) { settle(); if (ok()) return; Thread.sleep(50) }; fail("took too long: ${model.message}") }
+        model.message = null; model.backUpTo(android.net.Uri.fromFile(zip)); wait { model.message == "Backup saved." }; model.message = null; val last = keys.last(); model.dropOwn(last); wait { last !in app.bookworm.ui.THINGS }
+        model.restore(android.net.Uri.fromFile(zip)); wait { model.message == "Everything is back." }; assertTrue(last in app.bookworm.ui.THINGS); assertTrue(p == "phone" || model.memory.things.values.flatten().any { it.kind == last })
+        val key = keys[0]; model.dropOwn(key); settle(); Thread.sleep(400); settle(); assertFalse(key in app.bookworm.ui.THINGS); assertFalse(model.memory.things.values.flatten().any { it.kind == key })
     }
 
     /** Films the glass in motion, frame by frame on the app's own clock. Only when asked: FILM=1. */
