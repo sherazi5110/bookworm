@@ -1,4 +1,20 @@
-# Bookworm v0.1
+# Bookworm v0.2
+
+**[Download Bookworm-v0.2.apk](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.2.apk)** · [the code](https://github.com/sherazi5110/bookworm)
+
+**Install:** download `Bookworm-v0.2.apk` on a phone or tablet with Android 10 or newer, open it, and allow your browser to install apps when Android asks. It installs over v0.1 and keeps your books.
+
+## New
+- **Light under the shelves that looks real.** It falls on the wall, the books and the ornaments, and fades softly. 12 moods such as Candlelight, Sunset, Neon and Northern lights, 22 colours, your own colour, and a second colour that melts in or takes every other shelf.
+- **Many more colours** for buttons and titles, by day and by night, and any colour of your own.
+- **Calmer glass in the dark.** The edges are no longer so bright, and a slider sets how much they shine.
+- **Your own figurines.** Choose a picture with a plain background, and every figure on it is cut out and becomes an ornament for your shelves. The pictures stay on your device. Hold an empty place on a shelf and choose Figurines.
+
+Something wrong, or an idea? Settings, Help, Report a problem, or write an issue here.
+
+---
+
+## Bookworm v0.1
 
 [Bookworm-v0.1.apk](Bookworm-v0.1.apk) · [the film](Bookworm-v0.1.mp4) · [the code](https://github.com/sherazi5110/bookworm)
 
