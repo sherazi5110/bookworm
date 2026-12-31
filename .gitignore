@@ -8,3 +8,5 @@ dist/
 *.jks
 *.keystore
 app/src/main/assets/personal-fonts/
+hs_err_pid*.log
+replay_pid*.log
