@@ -6,15 +6,25 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The tests run on this computer, so they need the RAR reader built for it: with the C compiler that is here (set CC for another).
+val hostRar = tasks.register<Exec>("hostRar") {
+    val source = file("src/main/cpp"); val out = layout.buildDirectory.file("host/" + System.mapLibraryName("bookworm-rar")).get().asFile; val java = File(System.getProperty("java.home"), "include")
+    val os = System.getProperty("os.name").lowercase().let { if ("mac" in it) "darwin" else if ("win" in it) "win32" else "linux" }
+    inputs.dir(source); outputs.file(out)
+    doFirst { out.parentFile.mkdirs() }
+    commandLine(System.getenv("CC") ?: "cc", "-shared", "-fPIC", "-O2", "-I$java", "-I$java/$os", "-o", out.path, "$source/unrar_jni.c")
+}
+
 android {
     namespace = "app.bookworm"
     compileSdk = 36
+    ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "app.bookworm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.2.1"
+        versionCode = 17
+        versionName = "0.2.2"
         ndk { abiFilters += "arm64-v8a" }
         // Where notes about problems go, for readers who allow it: "learn.url" in local.properties. Without it the app never asks and sends nothing.
         val own = Properties().apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) } }
@@ -37,6 +47,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // opens comics in RAR files
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     androidResources { noCompress += "bin" }
     buildFeatures { compose = true; resValues = true }
     // the voice engine is large: packed inside the app file, unpacked when it is installed
@@ -46,7 +58,10 @@ android {
         unitTests.all {
             it.maxHeapSize = "2g"
             it.maxParallelForks = 3
-            System.getenv("VOICE_JNI")?.let { d -> it.jvmArgs("-Djava.library.path=$d"); it.systemProperty("packs", System.getenv("VOICE_PACKS")); it.testLogging.showStandardStreams = true }
+            // the RAR reader, built for this computer
+            it.dependsOn(hostRar)
+            it.jvmArgs("-Djava.library.path=" + listOfNotNull(hostRar.get().outputs.files.singleFile.parent, System.getenv("VOICE_JNI")).joinToString(File.pathSeparator))
+            System.getenv("VOICE_JNI")?.let { d -> it.systemProperty("packs", System.getenv("VOICE_PACKS")); it.testLogging.showStandardStreams = true }
             it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
@@ -62,8 +77,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation(files("libs/sherpa-onnx-1.13.8.aar", "libs/tesseract4android-4.9.0.aar", "libs/pdfbox-android-2.0.27.0.aar", "libs/onnxruntime-java-1.28.2.aar"))
-    // comics in RAR and 7Z files
-    implementation("com.github.junrar:junrar:8.1.2")
+    // comics in 7Z files; those in RAR files are opened by src/main/cpp
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("org.tukaani:xz:1.10")
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))

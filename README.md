@@ -64,7 +64,7 @@ With it go the version of the app and of Android, the kind of device, and a numb
 
 ## Build
 
-Android SDK 36 and JDK 17 or newer:
+Android SDK 36 with NDK 29 and CMake, and JDK 17 or newer. The tests also need a C compiler on your computer:
 
     ./gradlew :app:assembleRelease
     ./gradlew :app:testDebugUnitTest
@@ -77,4 +77,10 @@ The signing key, and a few cover fonts that are for personal use only. The app b
 
 The voices are in [bookworm-voices](https://github.com/sherazi5110/bookworm-voices).
 
-Licences of what the app uses are in `app/src/main/assets/*-licences.txt`.
+## Licence
+
+Bookworm is free software under the [GNU General Public License, version 3](LICENSE). You may use it, study it, share it and change it. If you pass on Bookworm or something made from it, pass on its source under the same licence too. It comes without any warranty.
+
+The app has to be under this licence as a whole, because the voice engine contains espeak-ng, which is GPL 3.
+
+What others made keeps its own licence: the fonts, voices, sounds, music, dictionary, detectors and libraries. They are named with their licences in [`app/src/main/assets`](app/src/main/assets) (`font-licences.txt`, `voice-licences.txt`, `dictionary-licences.txt`), and in the app under the credits in Settings.

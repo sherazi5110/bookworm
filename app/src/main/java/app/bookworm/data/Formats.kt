@@ -25,13 +25,27 @@ object Formats {
             fun put(name: String, write: (java.io.OutputStream) -> Unit) { if (!names.add(name)) return; z.putNextEntry(java.util.zip.ZipEntry(name)); var one = 0L
                 write(object : java.io.OutputStream() { override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1); override fun write(b: ByteArray, o: Int, l: Int) { one += l; all += l; if (one > MOST || all > 20 * MOST) throw ImportProblem("That comic is too big to open."); z.write(b, o, l) } }); z.closeEntry(); if (page(name)) n++ }
             try {
-                if (rar) com.github.junrar.Archive(file).use { a -> if (a.isEncrypted) throw ImportProblem("That comic is locked with a password."); for (h in a.fileHeaders) { val name = h.fileName.replace('\\', '/'); if (h.isDirectory || !want(name)) continue; if (h.isEncrypted) throw ImportProblem("That comic is locked with a password."); put(name) { a.extractFile(h, it) } } }
+                if (rar) unrar(file, ::want, ::put)
                 // Android 16 has an older copy of this inside, which may be the one that answers: only what both know is used
                 else @Suppress("DEPRECATION") org.apache.commons.compress.archivers.sevenz.SevenZFile(file).use { a -> while (true) { val e = a.nextEntry ?: break; val name = e.name.orEmpty().replace('\\', '/'); if (e.isDirectory || !want(name)) continue; put(name) { o -> val b = ByteArray(1 shl 16); while (true) { val r = a.read(b); if (r < 0) break; o.write(b, 0, r) } } } }
-            } catch (e: ImportProblem) { throw e } catch (_: org.apache.commons.compress.PasswordRequiredException) { throw ImportProblem("That comic is locked with a password.") } catch (_: Exception) { throw ImportProblem("That comic is damaged or not finished downloading.") }
+            } catch (e: ImportProblem) { throw e } catch (_: org.apache.commons.compress.PasswordRequiredException) { throw ImportProblem("That comic is locked with a password.") } catch (_: Exception) { throw ImportProblem("That comic is damaged or not finished downloading.") } catch (_: LinkageError) { throw ImportProblem("Comics in RAR files cannot be opened on this device.") }
         }
         if (n == 0) throw ImportProblem("There are no pictures in that file."); return true
     }
+
+    private fun unrar(file: File, want: (String) -> Boolean, put: (String, (java.io.OutputStream) -> Unit) -> Unit) = try {
+        RarFile(file).use { a ->
+            for (i in 0 until a.count) {
+                val name = a.name(i) ?: continue; if (!want(name)) continue
+                val p = a.check(i); if (p?.kind == RarProblem.Kind.LINK) continue; if (p != null) throw p
+                put(name) { a.extract(i, it) }
+            }
+        }
+    } catch (e: RarProblem) { when (e.kind) {
+        RarProblem.Kind.LOCKED -> throw ImportProblem("That comic is locked with a password.")
+        RarProblem.Kind.PARTS -> throw ImportProblem("That comic is split into several files. Join them into one first.")
+        else -> throw e
+    } }
 
     fun detect(file: File, head: ByteArray, name: String): Format = try { look(file, head, name) } catch (_: java.util.zip.ZipException) { throw ImportProblem("That file is damaged or not finished downloading.") }
 

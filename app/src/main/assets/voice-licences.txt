@@ -1,3 +1,6 @@
+BOOKWORM
+Bookworm is free software under the GNU General Public License, version 3. You may use it, study it, share it and change it under that licence. It comes without any warranty. The source and the full licence are at github.com/sherazi5110/bookworm.
+
 VOICES
 The voices are downloaded when you ask for them, from github.com/sherazi5110/bookworm-voices, or from their makers if that cannot be reached.
 Storytellers: Supertonic 3 by Supertone, OpenRAIL-M licence.
@@ -16,7 +19,7 @@ Letters for Urdu, Persian and Arabic: pg-ocr by loay on Hugging Face, Apache Lic
 READING COMICS
 Balloons are found by comic-text-and-bubble-detector by ogkalu, and read by comic-ocr by TareHimself; both Apache License 2.0. Heads are found by anime_head_detection by deepghs, MIT licence. Faces are told apart by TinyCLIP, Copyright (c) Microsoft Corporation, MIT licence. Some of these were turned into another file format and made smaller for Bookworm.
 Lines of lettering are found by the PP-OCRv4 text detector of PaddleOCR by PaddlePaddle, through RapidOCR, Apache License 2.0.
-CB7 files: Apache Commons Compress, Copyright 2002-2025 The Apache Software Foundation, Apache License 2.0, and XZ for Java by the Tukaani project, 0BSD licence. CBR files: Junrar, UnRar licence. It is based on the UnRAR sources by Alexander Roshal, which may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop a RAR (WinRAR) compatible archiver or to re-create the RAR compression algorithm, which is proprietary.
+CB7 files: Apache Commons Compress, Copyright 2002-2025 The Apache Software Foundation, Apache License 2.0, and XZ for Java by the Tukaani project, 0BSD licence. CBR files: dmc_unrar, Copyright 2017-2026 by Sven Hesse (DrMcCoy), GNU General Public License 2 or later, changed for Bookworm. It is based on The Unarchiver by Dag Ågren (LGPL 2.1 or later), unrarlib by Christian Scheurer and Johannes Winkelmann, and unrar-free by Jeroen Dekkers and Ben Asselstine (GPL 2 or later).
 Common English words, used to mend unsure letters: SCOWL. Copyright 2000-2011 by Kevin Atkinson. Permission to use, copy, modify, distribute and sell these word lists, the associated scripts, the output created from the scripts, and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice appears in all copies and that both that copyright notice and this permission notice appear in supporting documentation. Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is provided "as is" without express or implied warranty. It draws on WordNet by Princeton University, whose licence stands with the dictionary.
 
 MUSIC
