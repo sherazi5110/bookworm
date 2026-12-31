@@ -41,10 +41,6 @@ JNIEXPORT jlong JNICALL Java_app_bookworm_data_Rar_open(JNIEnv *env, jclass c, j
 	if (!p || !r) { free(p); free(r); return -(jlong)DMC_UNRAR_ALLOC_FAIL; }
 	(*env)->GetByteArrayRegion(env, path, 0, n, (jbyte *)p); p[n] = 0;
 	e = dmc_unrar_archive_init(&r->a); begin(r); if (e == DMC_UNRAR_OK) e = dmc_unrar_archive_open_path(&r->a, p);
-	if (e == DMC_UNRAR_INVALID_DATA) { /* RAR 2 counts the checksum of some headers differently. The files themselves are still checked. */
-		dmc_unrar_archive_close(&r->a); e = dmc_unrar_archive_init(&r->a); begin(r); r->a.disable_header_crc_check = true;
-		if (e == DMC_UNRAR_OK) e = dmc_unrar_archive_open_path(&r->a, p);
-	}
 	free(p); if (e != DMC_UNRAR_OK) { dmc_unrar_archive_close(&r->a); free(r); return -(jlong)e; }
 	return (jlong)(intptr_t)r;
 }

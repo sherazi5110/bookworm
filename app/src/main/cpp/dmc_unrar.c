@@ -16,7 +16,7 @@
  * see <https://www.gnu.org/licenses/gpl-2.0.html>
  *
  * Changed for Bookworm on 2026-12-31: names with characters in a run,
- * noticing split files in RAR 5.0, dates without a month, and damaged data
+ * noticing split files in RAR 5.0, checksums in RAR 1.5 and 2, dates without a month, and damaged data
  * that would have ended the program. The places are marked "Bookworm:". Taken
  * from <https://github.com/DrMcCoy/dmc_unrar>, commit 441e2e8.
  *
@@ -3172,8 +3172,21 @@ static dmc_unrar_return dmc_unrar_rar4_validate_header_crc(dmc_unrar_archive *ar
 	}
 
 	crc32 = dmc_unrar_crc32_calculate_from_mem(buf, (dmc_unrar_size_t)span);
-	if ((crc32 & 0xFFFF) != (block->crc & 0xFFFF))
-		rc = DMC_UNRAR_INVALID_DATA;
+	if ((crc32 & 0xFFFF) != (block->crc & 0xFFFF)) {
+		/* Bookworm: RAR 1.5 and 2 leave a comment inside a header out of its
+		   checksum, and count only part of their extra blocks (0x75 to 0x79),
+		   which hold no files. */
+		uint64_t part = 0;
+		if (block->type == DMC_UNRAR_BLOCK4_TYPE_ARCHIVEHEADER && (block->flags & DMC_UNRAR_FLAG4_ARCHIVE_HASCOMMENT))
+			part = 13 - 2;
+		else if (block->type == DMC_UNRAR_BLOCK4_TYPE_FILE && (block->flags & DMC_UNRAR_FLAG4_FILE_HASCOMMENT) && span >= 30)
+			part = 32 - 2 + (uint64_t)dmc_unrar_get_uint16le(buf + 24);
+
+		if (part && part <= span)
+			crc32 = dmc_unrar_crc32_calculate_from_mem(buf, (dmc_unrar_size_t)part);
+		if ((block->type < 0x75 || block->type > 0x79) && (!part || part > span || (crc32 & 0xFFFF) != (block->crc & 0xFFFF)))
+			rc = DMC_UNRAR_INVALID_DATA;
+	}
 
 done:
 	if (buf != stack_buf)
