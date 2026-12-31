@@ -20,6 +20,18 @@ class LearnTest {
     @Before fun up() { Learn.elsewhere = "http://127.0.0.1:${server.localPort}"; app.getSharedPreferences("learn", Context.MODE_PRIVATE).edit().clear().commit(); Learn.open(app) }
     @After fun down() { Learn.choose(app, false, false); Learn.elsewhere = null; Learn.open(app); server.close() }
 
+    /** A real device refuses a job that asks for more than the app may do, and that ended the app; the pretend one of the tests does not. */
+    @Test fun `the job asks for nothing the app may not have`() {
+        val may = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions!!.toSet(); val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+        jobs.cancelAll(); Learn.choose(app, true, false); val j = jobs.allPendingJobs.single()
+        if (j.requiredNetwork != null || j.networkType != android.app.job.JobInfo.NETWORK_TYPE_NONE) assertTrue("android.permission.ACCESS_NETWORK_STATE" in may); if (j.isPersisted) assertTrue("android.permission.RECEIVE_BOOT_COMPLETED" in may)
+        // one that was lost is planned again at the next start; without a yes there is none
+        jobs.cancelAll(); Learn.keep(); Learn.settle(); assertEquals(1, jobs.allPendingJobs.size); Learn.choose(app, false, false); Learn.keep(); Learn.settle(); assertEquals(0, jobs.allPendingJobs.size)
+        // and if Android refuses all the same, the app goes on
+        val no = object : android.content.ContextWrapper(app) { override fun getApplicationContext(): Context = this; override fun getSystemService(name: String): Any? = if (name == JOB_SCHEDULER_SERVICE) throw SecurityException("no") else super.getSystemService(name) }
+        Learn.choose(no, true, false); assertTrue(Learn.on); Learn.open(app)
+    }
+
     @Test fun `nothing is noted or sent without a yes`() {
         assertFalse(Learn.asked(app)); Learn.speed("narrator.start", 5000); Learn.trouble("bad"); Learn.crash("in main\nbad"); Learn.note("ai", "missed", 2); assertTrue(Learn.waiting().isEmpty()); assertTrue(Learn.send(app)); assertTrue(got.isEmpty())
         // each of the two is a choice of its own; a no afterwards throws away what was waiting

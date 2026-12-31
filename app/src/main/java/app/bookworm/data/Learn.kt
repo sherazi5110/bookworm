@@ -98,7 +98,9 @@ object Learn {
         return try { (call("$to/v1/notes", "DELETE", JSONObject().put("id", was)) in 200..299).also { if (it) s.edit().remove("id").apply() } } catch (_: IOException) { false } }
 
     /** Twice a day, when there is internet and the battery is not low. */
-    private fun plan(c: Context) { val j = c.getSystemService(JobScheduler::class.java); if (j.getPendingJob(JOB) == null) j.schedule(JobInfo.Builder(JOB, ComponentName(c, LearnJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).setPeriodic(12 * 3_600_000L).build()) }
+    private fun plan(c: Context) { try { val j = c.getSystemService(JobScheduler::class.java); if (j.getPendingJob(JOB) == null) j.schedule(JobInfo.Builder(JOB, ComponentName(c, LearnJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).setPeriodic(12 * 3_600_000L).build()) } catch (e: RuntimeException) { Journal.trouble("Planning to send notes", e) } } // sending notes is never worth an end of the app
+    /** At every start: whoever has said yes has the job, even if it could not be planned at the time. */
+    fun keep() { val c = app ?: return; if (on || ai) try { pen.execute { plan(c) } } catch (_: java.util.concurrent.RejectedExecutionException) {} }
     /** After a crash the notes go out soon, not only tonight. */
     fun soon() { val c = app ?: return; if (on || ai) { plan(c); try { pen.execute { send(c) } } catch (_: java.util.concurrent.RejectedExecutionException) {} } }
 }

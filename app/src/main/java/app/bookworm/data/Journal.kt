@@ -28,7 +28,7 @@ object Journal {
     private fun now(d: File) = File(d, "log.txt"); private fun old(d: File) = File(d, "log-before.txt"); private fun mark(d: File) = File(d, "crash.txt")
 
     fun open(c: Context) {
-        val d = File(c.filesDir, "log").apply { mkdirs() }; dir = d; Learn.open(c)
+        val d = File(c.filesDir, "log").apply { mkdirs() }; dir = d; Learn.open(c); Learn.keep()
         crash = mark(d).takeIf { it.isFile }?.let { f -> try { f.readText().take(300).ifEmpty { null } } catch (_: java.io.IOException) { null }.also { f.delete() } }; if (crash != null) Learn.soon()
         if (!watched) { watched = true; val next = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { t, e -> try { dir?.let { x -> val l = "in ${t.name}\n${trace(e, 40)}"; put(x, line("CRASH", l)); Learn.crash(l); mark(x).writeText(first(e)) } } catch (_: Throwable) {}; next?.uncaughtException(t, e) } }
