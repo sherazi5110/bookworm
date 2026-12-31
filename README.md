@@ -1,8 +1,12 @@
-# Bookworm v0.2.1
+# Bookworm v0.2.2
 
-**[Download Bookworm-v0.2.1.apk](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.2.1.apk)** · [the code](https://github.com/sherazi5110/bookworm)
+**[Download Bookworm-v0.2.2.apk](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.2.2.apk)** · [the code](https://github.com/sherazi5110/bookworm)
 
-**Install:** download `Bookworm-v0.2.1.apk` on a phone or tablet with Android 10 or newer, open it, and allow your browser to install apps when Android asks. It installs over older versions and keeps your books.
+**Install:** download `Bookworm-v0.2.2.apk` on a phone or tablet with Android 10 or newer, open it, and allow your browser to install apps when Android asks. It installs over older versions and keeps your books.
+
+## New in 0.2.2
+- **Bookworm is now free software** under the [GNU GPL, version 3](LICENSE). The source of this version is [here](https://github.com/sherazi5110/bookworm/tree/5ceeb196b17680778fdba72c5e34cee861a461f1).
+- **Comics in RAR files (CBR)** are opened by a new, free reader. Very old ones open too, damaged ones cannot stop the app, and a comic split into several files says so.
 
 ## Put right in 0.2.1
 - Bookworm stopped when you said yes to helping to improve it. **Versions 0.1 and 0.2 have this fault, so please update.**
