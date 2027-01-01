@@ -9,7 +9,7 @@
 - **Comics in RAR files (CBR)** are opened by a new, free reader. Very old ones open too, damaged ones cannot stop the app, and a comic split into several files says so.
 
 ## Put right in 0.2.1
-- Bookworm stopped when you said yes to helping to improve it. **Versions 0.1 and 0.2 have this fault, so please update.**
+- Bookworm stopped when you said yes to helping to improve it. **Versions 0.1 and 0.2 have this fault, so please update.** They can no longer be downloaded here.
 
 ## New in 0.2
 - **Light under the shelves that looks real.** It falls on the wall, the books and the ornaments, and fades softly. 12 moods such as Candlelight, Sunset, Neon and Northern lights, 22 colours, your own colour, and a second colour that melts in or takes every other shelf.
@@ -23,15 +23,15 @@ Something wrong, or an idea? Settings, Help, Report a problem, or write an issue
 
 ## Bookworm v0.1
 
-[Bookworm-v0.1.apk](Bookworm-v0.1.apk) · [the film](Bookworm-v0.1.mp4) · [the code](https://github.com/sherazi5110/bookworm)
+[the film](Bookworm-v0.1.mp4) · [the code](https://github.com/sherazi5110/bookworm)
 
 The first version for everyone to test. Please try it and tell me how it is.
 
-**Install:** download [Bookworm-v0.1.apk](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.apk) on a phone or tablet with Android 10 or newer, open it, and allow your browser to install apps when Android asks. For the natural voices, open Settings, Narrator and download one.
+For the natural voices, open Settings, Narrator and download one.
 
 **What it does:** a glass library with solid books, pages that fold under your finger, a narrator with subtitles, music and story sounds, comics and manga read aloud with a voice for each character, covers and shelves to dress as you like, a dictionary, highlights and a thousand awards.
 
-**New since the first v0.1** (if you have it, open this one over it; your books and places stay)
+**New since the first v0.1**
 - Manga is read from right to left, with different voices for its characters
 - The narrator starts sooner, does not wait for a slow AI, and carries on when the sound is cut off
 - The first line of a page is no longer left out
