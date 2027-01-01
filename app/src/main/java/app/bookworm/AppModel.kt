@@ -40,7 +40,7 @@ enum class Place { History }
 enum class Tab { Library, Awards, Add, Settings }
 
 /** A shelf section in the library. */
-class Section(val key: String, val name: String, val note: String, val books: List<Book>, val things: List<Thing>)
+class Section(val key: String, val name: String, val note: String, val books: List<Book>, val things: List<Thing>, /** Its books show their covers. */ val covers: Boolean = false)
 
 /** The sections a book can stand in. All but the first and last count towards the genre awards. */
 val SHELVES = linkedMapOf("Mine" to "My books") + listOf("Novels", "Adventure", "Fantasy", "Mystery", "Ideas", "Poetry", "History", "Science", "Biography", "Children’s", "Plays", "Art").associateWith { it } + ("Comics" to "Comics and manga") + ("Eastern" to "Arabic, Urdu and Persian")
@@ -80,7 +80,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Where the books on the first shelf stand on the screen. */
     val standing = HashMap<String, () -> Rect?>()
     private val told = mutableStateOf<String?>(null)
-    var message: String? get() = told.value; set(v) { if (v != null && v != told.value) Journal.note("Said: ${named(v)}"); told.value = v }
+    var message: String? get() = told.value; set(v) { undo = null; if (v != null && v != told.value) Journal.note("Said: ${named(v)}"); told.value = v }
+    /** Takes back what the message tells of. */
+    var undo by mutableStateOf<(() -> Unit)?>(null); private set
     /** With the names of books marked, so that the log can be shown to others without them. */
     private fun named(s: String): String { var t = s; for (b in memory.imported.flatMap { listOf(it.title, memory.facts[it.id]?.title.orEmpty(), neat(it, it.format == Format.CBZ), neat(it, true)) }.distinct().filter { it.length > 1 }.sortedByDescending { it.length }) if (b in t && "«" !in t) t = t.replace(b, "«$b»"); return t }
     private fun told(b: Book) = "«${b.title}» (${b.format}, ${b.pages} pages)"
@@ -90,7 +92,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Awards just won, shown one after the other. */
     var won by mutableStateOf<List<Award>>(emptyList())
 
-    val books: List<Book> get() = memory.imported.map { b -> val f = memory.facts[b.id]; val drawn = b.format == Format.PDF && memory.strips[b.id] == true; val comic = drawn || b.format == Format.CBZ; b.copy(drawn = drawn, title = f?.title?.ifEmpty { null } ?: neat(b, comic), author = f?.author?.ifEmpty { null } ?: b.author, style = memory.covers[b.id], rtl = memory.sides[b.id] ?: b.rtl, genre = memory.homes[b.id] ?: if (comic) "Comics" else memory.found[b.id]?.ifEmpty { null } ?: "Mine") }
+    /** Books just deleted: for a few seconds they can be had back. */
+    private var leaving by mutableStateOf<Set<String>>(emptySet())
+    val books: List<Book> get() = memory.imported.filter { it.id !in leaving }.map { b -> val f = memory.facts[b.id]; val drawn = b.format == Format.PDF && memory.strips[b.id] == true; val comic = drawn || b.format == Format.CBZ; b.copy(drawn = drawn, title = f?.title?.ifEmpty { null } ?: neat(b, comic), author = f?.author?.ifEmpty { null } ?: b.author, style = memory.covers[b.id], rtl = memory.sides[b.id] ?: b.rtl, genre = memory.homes[b.id] ?: if (comic) "Comics" else memory.found[b.id]?.ifEmpty { null } ?: "Mine") }
     private val names = HashMap<String, String>()
     /** Comics are passed round under names full of notes about the scan; only the title and the number are shown. */
     private fun neat(b: Book, comic: Boolean) = if (b.format != Format.PDF && b.format != Format.CBZ) b.title else names.getOrPut("$comic ${b.title}") { Release.of(b.title, comic)?.title ?: b.title }
@@ -176,7 +180,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Back to a new app with nothing in it. */
-    @androidx.annotation.VisibleForTesting fun forget() { saving?.cancel(); memory = Memory(); reading = null; place = null; won = emptyList(); message = null; held = null; tab = Tab.Library; along = 0f; settingsTab = 0; stage = false; narrator.stop() }
+    @androidx.annotation.VisibleForTesting fun forget() { saving?.cancel(); memory = Memory(); reading = null; place = null; won = emptyList(); message = null; held = null; tab = Tab.Library; along = 0f; down = 0 to 0; choice = "All"; full = false; leaving = emptySet(); settingsTab = -1; stage = false; narrator.stop() }
 
     @androidx.annotation.VisibleForTesting fun fill(books: List<Book>) { memory = memory.copy(settings = memory.settings.copy(met = true, sort = false), imported = books, homes = books.filter { it.genre != "Mine" }.associate { it.id to it.genre }) }
 
@@ -235,6 +239,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun keepReportKey(k: String) { canReport = keys.put(Report.KEY, k); reported = null; if (!canReport) message = "The key could not be kept on this device." }
     fun dropReportKey() { keys.drop(Report.KEY); canReport = false; reported = null }
     fun saveLog(u: Uri) = work("The log is saved.") { withContext(Dispatchers.IO) { val t = Journal.read().joinToString("\n"); (getApplication<Application>().contentResolver.openOutputStream(u, "wt") ?: throw java.io.IOException()).use { it.write(t.toByteArray()) } } }
+    /** Day or night by the clock. It changes only when one turns into the other, so that the reader can have it differently until then. */
+    fun sun() { val h = LocalTime.now().hour; setNight(h < 7 || h >= 19) }
     fun setNight(on: Boolean) = settings { it.copy(night = on, darkPages = on) }
 
     /** The ornaments a shelf has to begin with: those of its own, then others from the pool, none of them already [used] on the same screen. */
@@ -252,32 +258,41 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What the library has on its shelves now. */
     private var shown: List<Section> = emptyList()
 
+    /** The choices above the shelves: every section that has books, and the finished ones if they are kept apart. */
+    val choices: List<Pair<String, String>> get() { val by = books.filterNot(::apart); return listOf("All" to "All") + sectionNames.filter { (k, _) -> by.any { it.genre == k } }.toList() + if (memory.settings.hideDone && books.any(::apart)) listOf("Done" to "Finished") else emptyList() }
+    private fun apart(b: Book) = memory.settings.hideDone && b.id in memory.finished
+    /** The books of one choice, in the order that was asked for. */
+    fun chosen(key: String): List<Book> {
+        val all = if (key == "Done") books.filter(::apart) else books.filterNot(::apart); val by = all.groupBy { it.genre }
+        val l = if (key == "All" || key == "Done") sectionNames.keys.flatMap { k -> ordered(k, by[k].orEmpty()) } else ordered(key, by[key].orEmpty())
+        val name = java.text.Collator.getInstance(); fun bare(t: String) = t.removePrefix("The ").removePrefix("A ").removePrefix("An ")
+        return when (memory.settings.sortBy) { 1 -> { val last = HashMap<String, Long>(); memory.visits.forEach { v -> last[v.book] = maxOf(last[v.book] ?: 0, v.start) }; l.sortedByDescending { last[it.id] ?: 0 } }; 2 -> l.sortedWith(compareBy(name) { bare(it.title) }); 3 -> l.sortedWith(compareBy(name) { it.author.ifEmpty { "\uffff" } }); 4 -> { val at = memory.imported.withIndex().associate { it.value.id to it.index }; l.sortedBy { at[it.id] } }; else -> l }
+    }
     /**
-     * Puts the sections on shelves [view] long, [rows] to a screen. Shelves that would stay empty on the last screen are given
-     * to sections too big for one; if there are none, they hold ornaments. No ornament is dealt out twice on one screen, and one that the reader
-     * has put on a shelf of a screen is not dealt out on its other shelves.
+     * Puts the books of one choice on shelves [view] long, [wide] being how much room each needs. The first shelf keeps some of it free for ornaments, if it is a long one.
+     * Ornaments nobody has placed stand behind the last book; the ones the reader had on other shelves come along.
      */
-    fun shelve(rows: Int, view: Float): List<Section> {
-        class Draft(val key: String, val name: String, val note: String, val books: List<Book>, val count: Int, val free: Float)
-        val all = sections; val order = memory.order[ROWS].orEmpty().filter { k -> blank(k) || all.any { it.key == k } }.dropLastWhile { blank(it) }; val empties = order.filter { blank(it) }
-        val spare = (rows - (all.size + empties.size) % rows) % rows; val parts = IntArray(all.size) { 1 }; val long = all.map { s -> if (s.key == "Continue") 0f else s.books.fold(48f) { w, b -> w + app.bookworm.ui.thick(b) + 1 } }
-        repeat(spare) { long.indices.filter { long[it] / parts[it] > view }.maxByOrNull { long[it] / parts[it] }?.let { parts[it]++ } }
-        val out = ArrayList<Draft>()
-        all.forEachIndexed { i, s ->
-            if (s.key in order) for (k in order.subList(0, order.indexOf(s.key)).takeLastWhile { blank(it) }) out += Draft(k, "", "", emptyList(), 0, view)
-            if (parts[i] == 1) { out += Draft(s.key, s.name, s.note, s.books, if (s.key == "Awards") 6 else s.books.size, view - long[i]); return@forEachIndexed }
-            var from = 0; var w = 0f; val each = long[i] / parts[i]; var part = 1
-            fun put(to: Int) { out += Draft(if (part == 1) s.key else "${s.key}#$part", s.name, "${from + 1} to $to of ${s.books.size} books", s.books.subList(from, to), to - from, view - w); from = to; part++; w = 0f }
-            s.books.forEachIndexed { k, b -> val t = app.bookworm.ui.thick(b) + 1; if (part < parts[i] && k > from && w + t / 2 > each) put(k); w += t }
-            put(s.books.size)
+    fun shelve(key: String, view: Float, covers: Boolean, wide: (Book) -> Float): List<Section> {
+        val l = chosen(key); val rows = ArrayList<List<Book>>(); val set = memory.settings; val roomy = view > 900 && set.plants < 2; var row = ArrayList<Book>(); var w = 0f
+        for (b in l) { val n = wide(b); if (row.isNotEmpty() && w + n > view - if (rows.isEmpty() && roomy) 250f else 24f) { rows += row; row = ArrayList(); w = 0f }; row += b; w += n }
+        if (row.isNotEmpty() || rows.isEmpty()) rows += row
+        val name = if (key == "All") "All books" else if (key == "Done") "Finished" else sectionNames[key] ?: key; val note = if (l.size == 1) "1 book" else "${l.size} books"
+        val brought = if (key == "All") memory.things.filterKeys { it.substringBefore('#') !in listOf("All", "Awards", "Continue") }.values.flatten().distinctBy { it.kind } else emptyList()
+        val out = rows.mapIndexed { i, r ->
+            val k = if (i == 0) key else "$key#${i + 1}"; val last = i == rows.lastIndex || i == 0 && roomy; val free = view - 24 - r.sumOf { wide(it).toDouble() }.toFloat()
+            val dealt = if (!last && set.plants != 1 || free < 120) emptyList() else if (brought.isNotEmpty() && i == rows.lastIndex && rows.indices.none { j -> memory.things.containsKey(if (j == 0) key else "$key#${j + 1}") }) brought.take(6).mapIndexed { n, t -> t.copy(id = n, at = Thing.LAST, gap = Thing.AUTO) }
+                else deal(if (key == "All") "#$i" else key, i + 3 * (key.hashCode() and 3), emptySet()).take(if (set.plants == 1) 4 else if (free > 900) 3 else 2).mapIndexed { n, (kind, _) -> Thing(n, kind, Thing.LAST, gap = Thing.AUTO) }
+            Section(k, name, note, r, if (set.plants == 2) emptyList() else memory.things[k] ?: dealt, covers)
         }
-        var n = 1; while (out.size % rows != 0) { val k = "Spare${n++}"; if (k !in empties) out += Draft(k, "", "", emptyList(), 0, view) }
-        shown = out.chunked(rows).flatMapIndexed { page, screen ->
-            val used = screen.flatMap { d -> STANDING[d.key].orEmpty().map { it.first } }.toMutableSet(); val before = ArrayList<Set<String>>(); val dealt = screen.mapIndexed { i, d -> before += used.toSet(); deal(d.key, page * rows + i, used).map { it.first }.also { used += it } }
-            val brought = screen.flatMapIndexed { i, d -> memory.things[d.key]?.map { it.kind }.orEmpty() - dealt[i].toSet() }.toSet()
-            screen.mapIndexed { i, d -> shelf(d.key, d.name, d.note, d.books, d.count, d.free, page * rows + i, before[i], brought) }
-        }
-        return shown
+        shown = shown.filter { it.key.substringBefore('#') != key } + out; return out
+    }
+    /** Stands a book beside others on a shelf that holds several sections, or on any other shelf. It joins the section of its neighbour. */
+    fun stand(id: String, from: String, to: String, after: String?, before: String?, things: List<Thing>? = null) {
+        val k = to.substringBefore('#'); if (k == "Continue") { putBook(id, from, to, after, before, things); return }
+        if (memory.settings.sortBy != 0 && from.substringBefore('#') == k) { carried = true; message = "Books are sorted for you. Choose “As I place them” in Settings, Library, to move them yourself."; return }
+        if (k != "All" && k != "Done") { putBook(id, from, to, after, before, things); return }
+        val b = book(id) ?: return; val near = listOfNotNull(after, before).mapNotNull(::book); val z = (near.find { it.genre == b.genre } ?: near.firstOrNull() ?: b).genre
+        if (things != null) arrange(to, things); putBook(id, from, z, after?.takeIf { book(it)?.genre == z }, before?.takeIf { book(it)?.genre == z })
     }
 
     /** The books of a section in the order the reader has stood them in, with new ones in front. */
@@ -301,8 +316,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var held by mutableStateOf<Held?>(null)
     /** A question is open inside a tab, so the navigation bar steps aside. */
     var asking by mutableStateOf(false)
-    /** How far along the shelves the reader was. */
-    var along = 0f
+    /** How far along the books being read the reader was, and how far down the library. */
+    var along = 0f; var down = 0 to 0
+    /** Which books the library shows, and whether all of them. */
+    var choice by mutableStateOf("All"); var full by mutableStateOf(false)
 
     /** Forgets where the reader has put [b], and finds its section again. */
     fun release(b: Book) { change { it.copy(homes = it.homes - b.id) }; book(b.id)?.let { sort(listOf(it)) } }
@@ -364,6 +381,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun looked(word: String) = change { it.copy(words = (listOf(word) + (it.words - word)).take(300)) }
     fun forgetWord(word: String) = change { it.copy(words = it.words - word) }
     fun clearHistory() = change { it.copy(visits = emptyList(), words = emptyList()) }
+
+    /** Takes [b] off the shelves. It can be had back while the message about it is there. */
+    fun discard(b: Book) {
+        detail = null; if (narrator.book?.id == b.id) narrator.stop(true); leaving = leaving + b.id; message = "“${b.title}” is deleted."
+        val job = viewModelScope.launch { delay(5600); remove(b); leaving = leaving - b.id }
+        undo = { job.cancel(); leaving = leaving - b.id; message = null }
+    }
+    /** Says that a book has been read to the end, or that it has not. */
+    fun finish(b: Book, on: Boolean) { change { m -> val today = LocalDate.now().toEpochDay(); if (on) m.copy(finished = m.finished + (b.id to (m.finished[b.id] ?: today)), progress = m.progress + (b.id to 1f), recent = m.recent - b.id) else m.copy(finished = m.finished - b.id, progress = m.progress + (b.id to (if (b.format == Format.PDF || b.format == Format.CBZ) ((m.position[b.id] ?: 0) / b.pages.coerceAtLeast(1).toFloat()).coerceAtMost(.99f) else 0f))) }; message = if (on) "${b.title} is finished." else "${b.title} is not finished any more."; checkAwards() }
 
     fun remove(b: Book) {
         Journal.note("Removed ${told(b)}")
@@ -435,9 +461,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (progress >= 1f) checkAwards()
     }
 
-    fun readFor(b: Book, seconds: Int) = change { m ->
+    fun readFor(b: Book, seconds: Int, aloud: Boolean = false) = change { m ->
         val today = LocalDate.now().toEpochDay(); val d = m.days[today] ?: Day(); val hour = LocalTime.now().hour
-        m.copy(days = m.days + (today to d.copy(seconds = d.seconds + seconds, early = d.early || hour in 4..7, late = d.late || hour >= 21)), visits = visit(m, b, seconds, 0))
+        m.copy(days = m.days + (today to d.copy(seconds = d.seconds + seconds, early = d.early || hour in 4..7, late = d.late || hour >= 21, heard = d.heard + if (aloud) seconds else 0)), visits = visit(m, b, seconds, 0))
     }.also { checkAwards() }
 
     fun mark(b: Book, position: Int) = change { m ->
@@ -451,7 +477,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (fresh.isEmpty()) return
         val today = LocalDate.now().toEpochDay()
         change { it.copy(earned = it.earned + fresh.associateWith { today }) }
-        won = won + fresh.sorted().map { awards.all[it] }
+        if (memory.settings.tell) won = won + fresh.sorted().map { awards.all[it] }
     }
 
     // ---- reading aloud ----
@@ -460,7 +486,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Whether the narrator's own screen is up. */
     var stage by mutableStateOf(false)
     /** Which page of the settings is open. */
-    var settingsTab by mutableStateOf(0)
+    /** Which set of awards is on show. */
+    var awardSet by mutableStateOf(0)
+    /** The open page of the settings; before any was chosen a phone shows the list of them. */
+    var settingsTab by mutableStateOf(-1)
     private var letters = 0
 
     @androidx.annotation.VisibleForTesting fun rememberHeard(b: Book, position: Int) = change { it.copy(heard = it.heard + (b.id to position)) }
@@ -486,7 +515,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 // with the book open its pages turn, and count, by themselves
                 if (reading?.id != book.id) { this@AppModel.letters += letters; val pages = if (drawn(book)) (if (was != null && position == was + 1) 1 else 0) else this@AppModel.letters / 1500; this@AppModel.letters %= 1500; turnedTo(book, position, done, pages) }
             }
-            override fun listened(book: Book, seconds: Int) = readFor(book, seconds)
+            override fun listened(book: Book, seconds: Int) = readFor(book, seconds, true)
             override fun ended(book: Book) { if (reading?.id != book.id) turnedTo(book, memory.position[book.id] ?: 0, 1f, 1); message = "That was ${book.title}." }
         }
     }
@@ -506,7 +535,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun setAi() { val s = memory.settings; val m = maker; if (!s.ai || s.aiModel.isEmpty() || m !in keyed) { Ai.now = null; return }
         Ai.told = { e -> if (e != null) Journal.trouble("AI: ${e.message}"); viewModelScope.launch { if (e == null) { complained = ""; aiPages++; counts.edit().putInt("ai", aiPages).apply() } else if (e.message != complained) { complained = e.message.orEmpty(); message = "${e.message} Reading on without the AI." } } }
         viewModelScope.launch { val k = withContext(Dispatchers.IO) { keys.get(m) }; Ai.rest = 0; Ai.now = k?.let { Ai(m, it, s.aiModel, s.aiBase) } } }
-    init { setAi(); canReport = keys.has(Report.KEY); if (Journal.crash != null) message = "Bookworm stopped by itself last time. You can report it under Settings, Help." }
+    init { setAi(); canReport = keys.has(Report.KEY); if (Journal.crash != null) message = "Bookworm stopped by itself last time. You can report it under Settings, About and help." }
     fun pickMaker(m: Maker) { if (m == maker) return; aiJob?.cancel(); aiBusy = false; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiFrom = m.name, aiModel = "") }; setAi() }
     fun pickAi(name: String) { aiSaid = null; settings { it.copy(aiModel = name) }; setAi() }
     fun useAi(on: Boolean) { if (on && memory.settings.aiModel.isEmpty()) { aiSaid = false to "Try it first, so that you know it works."; return }; settings { it.copy(ai = on) }; setAi() }

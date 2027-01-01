@@ -30,13 +30,13 @@ import kotlin.math.abs
 class Ticker(private val scope: CoroutineScope) {
     private var job: Job? = null
     fun wake(step: (dt: Float) -> Unit, frame: () -> Boolean) {
-        if (job?.isActive == true || !ValueAnimator.areAnimatorsEnabled()) return
+        if (job?.isActive == true || still || !ValueAnimator.areAnimatorsEnabled()) return
         job = scope.launch {
             var last = withFrameNanos { it }; var left = 0f; var busy = true
             while (busy) withFrameNanos { now -> left += ((now - last) / 1e9f).coerceAtMost(.05f); last = now; while (left > STEP) { step(STEP); left -= STEP }; busy = frame() }
         }
     }
-    private companion object { const val STEP = 1 / 240f }
+    companion object { private const val STEP = 1 / 240f; /** Nothing wobbles. */ var still = false }
 }
 
 /** A soft body: it flattens under a finger, leans towards it, and rings like jelly when it is let go. */

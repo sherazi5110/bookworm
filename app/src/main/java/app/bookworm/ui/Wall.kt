@@ -5,6 +5,7 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,4 +79,18 @@ fun DrawScope.shelfEdge(y: Float, u: Float, look: Look, shine: Float, W: Float) 
     if (n > 0) drawRect(look.light(.022f), Offset(8.5f * u, top), Size((W - 17) * u, 4.5f * u), blendMode = BlendMode.Plus)  // glass carries light to its edge
     drawRect(Color.White.copy(alpha = .85f - .5f * n - .1f * dusk), Offset(8.5f * u, top), Size((W - 17) * u, .8f * u)); drawRect(Color.White.copy(alpha = .35f - .2f * n), Offset(8.5f * u, top + 4 * u), Size((W - 17) * u, .6f * u))
     for (x in listOf(8.5f, W - 9.7f)) drawRect(Color.White.copy(alpha = .9f - .5f * n), Offset(x * u, top), Size(1.2f * u, 4.8f * u))
+}
+
+/** A thin shelf of glass [W] units long: a pale shine falls on the wall under it by day, and its light at night. */
+fun DrawScope.thinShelf(top: Float, u: Float, look: Look, p: Paint, W: Float, ends: Float, reach: Float) {
+    val n = look.night; val inset = if (ends < 0) 0f else 6.dp.toPx(); val day = 1 - n
+    if (day > 0) drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .9f * day), Color.Transparent), top + 4.dp.toPx(), top + 26.dp.toPx()), Offset(inset, top + 4.dp.toPx()), Size(size.width - inset * 2, 22.dp.toPx()))
+    if (n > 0) { drawContext.canvas.save(); drawContext.canvas.translate(0f, -12 * u); nightLight(top, u, look, p, W, ends, reach); drawContext.canvas.restore() }
+    thinEdge(top, look)
+}
+/** Its front edge. */
+fun DrawScope.thinEdge(top: Float, look: Look) {
+    val h = 4.dp.toPx(); val c = look.washed(look.rail, .35f); val r = androidx.compose.ui.geometry.CornerRadius(h / 2); fun m(k: Float) = lerp(c, if (k > 0) Color.White else Color.Black, kotlin.math.abs(k) * (1 - .45f * look.night))
+    drawRoundRect(if (look.plain) Brush.horizontalGradient(listOf(c, c)) else Brush.horizontalGradient(0f to m(.10f), .18f to m(-.14f), .40f to m(.34f), .63f to m(-.10f), .84f to m(.28f), 1f to m(0f)), Offset(0f, top), Size(size.width, h), r)
+    drawRect(Color.White.copy(alpha = .55f - .37f * look.night), Offset(h / 2, top), Size(size.width - h, .9.dp.toPx()))
 }

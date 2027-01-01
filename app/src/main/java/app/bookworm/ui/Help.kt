@@ -30,9 +30,9 @@ import app.bookworm.data.Report
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal const val ASK = "Bookworm can send its maker a note when something goes wrong or is slow, and words that your AI read better than the device did. Names of books, their text, pictures and your keys are never sent. You can change this at any time in Settings, Help."
+internal const val ASK = "Bookworm can send its maker a note when something goes wrong or is slow, and words that your AI read better than the device did. Names of books, their text, pictures and your keys are never sent. You can change this at any time in Settings, Privacy."
 
-/** The cards under Settings, Help. */
+/** The cards under Settings, About and help. */
 internal fun helpSettings(model: AppModel): List<@Composable () -> Unit> = listOfNotNull(if (app.bookworm.data.Learn.place(model.getApplication()).isEmpty()) null else { { Card("Help improve Bookworm") { ShareCard(model) } } }, { Card("Report a problem") { ReportCard(model) } }, { Card("App log") { LogCard(model) } })
 
 private fun copy(c: android.content.Context, t: String) = c.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Bookworm", t))

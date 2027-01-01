@@ -29,7 +29,7 @@ data class Book(
 data class Chapter(val title: String, val body: String)
 
 /** What happened on one day of reading. */
-data class Day(val seconds: Int = 0, val pages: Int = 0, val early: Boolean = false, val late: Boolean = false, val notes: Int = 0)
+data class Day(val seconds: Int = 0, val pages: Int = 0, val early: Boolean = false, val late: Boolean = false, val notes: Int = 0, /** Seconds of it that were read aloud. */ val heard: Int = 0)
 
 /** Words marked in a book. [from] and [to] are places in its text, [color] is which pen. */
 data class Highlight(val from: Int, val to: Int, val color: Int, val text: String, val day: Long)
@@ -65,6 +65,12 @@ data class Settings(
     val lookUp: Boolean = false, // new books are looked up on the internet by themselves
     val dayOwn: Int? = null, val darkOwn: Int? = null, val edges: Float = 1f, // colours of the reader's own for buttons and titles, used when day or dark is -1; how brightly the rims of the glass shine
     val second: Int? = null, val blend: Int = 0, // another colour for the light under the shelves: not used (0), what the first one fades into (1), or that of every other shelf (2)
+    val accent: Int = 0, val plain: Boolean = false, val plants: Int = 0, val sun: Boolean = false, // the colour of buttons and titles, or -1 for dayOwn and darkOwn; no glass; ornaments nobody placed: some (0), many (1), and none at all (2); day and night by the clock
+    val spines: Boolean = false, val sortBy: Int = 0, val hideDone: Boolean = false, // the library shows backs of books instead of covers; in what order; without the finished ones
+    val goal: Int = 0, val today: Boolean = true, val quiet: Boolean = false, // minutes a day, 0 for the next award; the card in the library; no award messages while reading
+    val menus: Int = 0, val contrast: Boolean = false, val calm: Boolean = false, val hidden: Boolean = false, // larger menus; darker words; less movement; nothing to be seen among the recent apps
+    val unwon: Boolean = true, val tell: Boolean = true, // awards not won yet are on show; a message for each new one
+    val keys: Boolean = false, val sunset: Boolean = false, // the volume buttons turn pages; warmer light in the evening
 )
 
 /**

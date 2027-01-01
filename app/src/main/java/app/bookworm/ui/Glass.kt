@@ -241,6 +241,7 @@ fun Modifier.glass(radius: Dp = 28.dp, tint: Color = Color.Unspecified, blur: Dp
             shade.cast(this, size, r, look.shadow.copy(alpha = .62f), if (small) 11.dp else 20.dp, if (small) 18.dp else 36.dp, if (small) (-7).dp else (-16).dp)
             shade.cast(this, size, r, look.shadow.copy(alpha = .20f), 8.dp, 30.dp, (-8).dp)
         }
+        if (look.plain) { drawRoundRect(look.panel, cornerRadius = CornerRadius(r)); return@drawBehind }
         val push = 1f + (motion?.let { abs(it.squash) * 1.1f } ?: 0f)
         clipPath(shape) {
             if (back != null && Build.VERSION.SDK_INT >= 31) { pane.draw(this, back, at, size, r, depth.toPx().coerceAtMost(size.minDimension / 2), push, blur.toPx(), light.lamp(), kind, gleam = look.gleam); drawRect(color) }
@@ -251,8 +252,11 @@ fun Modifier.glass(radius: Dp = 28.dp, tint: Color = Color.Unspecified, blur: Dp
     }
 }
 
-/** A large sheet of glass. It keeps still: only buttons, switches and tabs wobble. */
-fun Modifier.sheet(radius: Dp, tint: Color = Color.Unspecified, blur: Dp = 1.4.dp, depth: Dp = 74.dp) = glass(radius, tint, blur, depth)
+/** A solid panel with a soft shadow. */
+fun Modifier.sheet(radius: Dp, tint: Color = Color.Unspecified, blur: Dp = 0.dp, depth: Dp = 0.dp) = composed {
+    val look = LocalLook.current; val shade = remember { Shade() }
+    drawBehind { val r = radius.toPx().coerceAtMost(size.minDimension / 2); shade.cast(this, size, r, look.fall, 10.dp, 30.dp, 0.dp); drawRoundRect(look.panel, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r)) }
+}
 
 /** The room reflected in a flat pane: bright at the corner by the lamp, clear in the middle. It slides as the lamp moves. */
 fun DrawScope.sheen(light: Light, look: Look) {

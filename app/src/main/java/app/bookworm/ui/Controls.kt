@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,6 +102,22 @@ object Icons {
     const val unfold = "M5.500 15l6.500-6.500 6.500 6.500"
     const val captions = "M4.500 5.500h15a1.500 1.500 0 0 1 1.500 1.500v10a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17V7a1.500 1.500 0 0 1 1.500-1.500zM7 11.500h4.500M14.500 11.500h2.500M7 15h2.500M12.500 15h4.500"
     const val speed = "M5.200 18a9 9 0 1 1 13.600 0M12 14l4.200-5M12 14v.1"
+    const val sun = "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19"
+    const val night = "M20 14a8 8 0 1 1-10-10 7 7 0 0 0 10 10z"
+    const val target = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 12v.01"
+    const val covers = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
+    const val spines = "M5 4h3v16H5zM10 4h3v16h-3zM15 8h4v12h-4z"
+    const val ears = "M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H4zM17 14h3v6h-3z"
+    const val section = "M4 6h10M4 12h7M4 18h7M15 12h6M18 9l3 3-3 3"
+    const val wand = "M20 4L10 14M10 14c-3-1-5 1-5 3s-1 3-2 3c4 1 8 0 8-3 0-1 0-2-1-3z"
+    const val folder = "M3.500 6.500h6l2 2.500h9v10.500h-17z"
+    const val cloud = "M7 18.500a4.500 4.500 0 0 1-.5-9 6 6 0 0 1 11.500 1.500 3.800 3.800 0 0 1-.5 7.500z"
+    const val person = "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.500 20.500c.5-4 3.500-6 7.500-6s7 2 7.500 6"
+    const val letters = "M3 18L8 6l5 12M4.800 14h6.400M14 18l3.500-8 3.500 8M15.200 15.500h4.600"
+    const val lock = "M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11"
+    const val undo = "M5 9h9a5.500 5.500 0 0 1 0 11H8M9 5L5 9l4 4"
+    const val rewind = "M6 8a7.500 7.500 0 1 1-1.500 5M6 3.500V8h4.500"
+    const val skip = "M18 8a7.500 7.500 0 1 0 1.500 5M18 3.500V8h-4.500"
     const val file = "M12 16V5M7.500 9.500L12 5l4.500 4.500M5 15v4h14v-4"
 }
 
@@ -109,70 +127,59 @@ fun Icon(path: String, modifier: Modifier = Modifier, color: Color = LocalLook.c
     Canvas(modifier.size(size)) { scale(this.size.width / 24f, Offset.Zero) { if (fill) drawPath(p, color); drawPath(p, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
 }
 
+/** A round button. On the wall it is as white as a panel; [tone] is for one that lies on a panel, or that is the main one. */
 @Composable
-fun RoundButton(icon: String, label: String, modifier: Modifier = Modifier, onGlass: Boolean = true, color: Color = LocalLook.current.text, fill: Boolean = false, onClick: () -> Unit) {
-    val j = rememberJelly()
-    Box(modifier.size(48.dp).jelly(j, .26f).then(if (onGlass) Modifier.glass(24.dp, depth = 17.dp, blur = .6.dp, motion = j) else Modifier).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, Alignment.Center) { Icon(icon, Modifier.jiggle(j), color = color, fill = fill) }
+fun RoundButton(icon: String, label: String, modifier: Modifier = Modifier, onGlass: Boolean = true, color: Color = LocalLook.current.text, fill: Boolean = false, tone: Color? = null, size: Dp = 48.dp, onClick: () -> Unit) {
+    val j = rememberJelly(); val back = tone ?: if (onGlass) LocalLook.current.panel else Color.Transparent
+    Box(modifier.size(size).jelly(j, .16f).background(back, CircleShape).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, Alignment.Center) { Icon(icon, Modifier.jiggle(j), color = color, size = if (size > 56.dp) 28.dp else 22.dp, fill = fill, width = 2f) }
 }
 
-/** A solid coloured drop: lit from above, a dark lower edge, its own colour in its shadow, and a highlight that follows the lamp. */
-private fun Modifier.gloss(top: Color, low: Color, look: Look, light: Light, shade: Shade, jelly: Jelly) = drawBehind {
-    val r = size.height / 2; val c = CornerRadius(r); val press = jelly.squash.coerceIn(0f, 1f)
-    shade.cast(this, size, r, low.copy(alpha = if (look.isNight) .35f else .55f), (13 - 7 * press).dp, (22 - 8 * press).dp, (-7).dp); shade.cast(this, size, r, look.shadow.copy(alpha = .45f), (5 - 3 * press).dp, 8.dp, (-3).dp)
-    drawRoundRect(Brush.verticalGradient(listOf(top, low)), cornerRadius = c)
-    val body = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, c)) }
-    clipPath(body) {
-        // light that went in at the top comes out again near the bottom
-        drawOval(Brush.radialGradient(listOf(Color.White.copy(alpha = .34f), Color.Transparent), Offset(size.width * (.5f - light.x * .3f), size.height * 1.02f), size.width * .42f), Offset(0f, size.height * .45f), Size(size.width, size.height * .75f))
-        val x = size.width * (.5f + light.x * .22f); val w = size.width * .88f
-        drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .62f), Color.White.copy(alpha = .06f)), 2.dp.toPx(), size.height * .46f), Offset(x - w / 2, 2.dp.toPx()), Size(w, size.height * .44f), CornerRadius(size.height * .24f))
-        drawRoundRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .8f), .3f to Color.Transparent, .75f to Color.Transparent, 1f to Color.Black.copy(alpha = .28f)), cornerRadius = c, style = Stroke(2.4.dp.toPx()))
+/** Day or night for the whole app. */
+@Composable
+fun SunMoon(model: app.bookworm.AppModel, modifier: Modifier = Modifier) { val on = model.memory.settings.night; RoundButton(if (on) Icons.night else Icons.sun, "Dark theme", modifier.semantics { stateDescription = if (on) "On" else "Off" }) { model.setNight(!on) } }
+
+/** A pill to press: [main] ones have the chosen colour. */
+@Composable
+fun PillButton(text: String, modifier: Modifier = Modifier, icon: String? = null, main: Boolean = true, pad: Dp = 24.dp, high: Dp = 52.dp, tone: Color? = null, onClick: () -> Unit) {
+    val look = LocalLook.current; val j = rememberJelly(); val ink = if (main) look.onButton else if (tone == look.text) look.wall else look.text
+    Row(modifier.heightIn(min = high).jelly(j, .07f).background(tone ?: if (main) look.button else look.chip, androidx.compose.foundation.shape.RoundedCornerShape(high / 2)).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).padding(horizontal = pad, vertical = 8.dp), Arrangement.Center, Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, Modifier.jiggle(j), ink, 20.dp, width = 2f); Spacer(Modifier.width(10.dp)) }
+        Words(text, 16.sp, color = ink, weight = FontWeight.Bold, lines = 2, align = androidx.compose.ui.text.style.TextAlign.Center, height = 1.15.em)
+    }
+}
+@Composable
+fun MainButton(text: String, modifier: Modifier = Modifier, icon: String? = null, onClick: () -> Unit) = PillButton(text, modifier, icon, onClick = onClick)
+@Composable
+fun GlassButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = PillButton(text, modifier, main = false, onClick = onClick)
+
+/** A few choices side by side in one pill. The chosen one is raised, or has the chosen colour if [strong]. */
+@Composable
+fun Segments(names: List<String>, chosen: Int, modifier: Modifier = Modifier, strong: Boolean = false, icons: List<String>? = null, high: Dp = 44.dp, onPick: (Int) -> Unit) {
+    val look = LocalLook.current; val at by animateFloatAsState(chosen.coerceAtLeast(0).toFloat(), spring(.82f, 420f), label = "segment")
+    Row(modifier.background(look.chip, CircleShape).padding(3.dp).drawBehind { if (chosen >= 0 && names.isNotEmpty()) { val w = size.width / names.size; drawRoundRect(if (strong || look.isNight) look.chipOn else look.panel, Offset((if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) names.lastIndex - at else at) * w, 0f), Size(w, size.height), CornerRadius(size.height / 2)) } }) {
+        names.forEachIndexed { i, n -> Box(Modifier.weight(1f).heightIn(min = high).clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onPick(i) }.semantics { selected = i == chosen; if (icons != null) contentDescription = n }.padding(horizontal = 6.dp), Alignment.Center) {
+            if (icons != null) Icon(icons[i], size = 20.dp, width = 2f) else Words(n, 15.sp, weight = if (i == chosen) FontWeight.Bold else FontWeight.SemiBold, lines = 2, align = androidx.compose.ui.text.style.TextAlign.Center, height = 1.15.em) } }
     }
 }
 
+/** One line of a list that leads somewhere: a sign, what it is, and what it is set to now. */
 @Composable
-fun MainButton(text: String, modifier: Modifier = Modifier, icon: String? = null, onClick: () -> Unit) {
-    val look = LocalLook.current; val j = rememberJelly(); val light = LocalLight.current; val shade = remember { Shade() }
-    Row(modifier.heightIn(min = 54.dp).jelly(j, .11f).gloss(if (look.isNight) look.dark.of(Color(0xFFFFD9AC)) else look.day.of(Color(0xFF4C8AF4)), if (look.isNight) look.dark.of(Color(0xFFF2A04E)) else look.day.of(Color(0xFF1F55C4)), look, light, shade, j)
-        .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).padding(horizontal = 28.dp, vertical = 10.dp), Arrangement.Center, Alignment.CenterVertically) {
-        if (icon != null) { Icon(icon, Modifier.jiggle(j), look.onButton, 20.dp); Spacer(Modifier.width(10.dp)) }
-        Words(text, 16.sp, color = look.onButton, weight = FontWeight.SemiBold)
+fun Leads(icon: String?, name: String, value: String = "", modifier: Modifier = Modifier, arrow: Boolean = true, color: Color = LocalLook.current.text, onClick: () -> Unit) {
+    val j = rememberJelly()
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).jelly(j, .02f).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        if (icon != null) Icon(icon, color = color, size = 21.dp, width = 2f); Words(name, 16.sp, Modifier.weight(1f), color, FontWeight.SemiBold); if (value.isNotEmpty()) Words(value, 15.sp, Modifier.widthIn(max = 190.dp), LocalLook.current.soft, FontWeight.Medium, lines = 1); if (arrow) Icon(Icons.ahead, size = 16.dp, color = LocalLook.current.soft, width = 2.2f)
     }
 }
 
+/** Choices in a row that slides when it is longer than the screen. [each] can add something to one of them. */
 @Composable
-fun GlassButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val j = rememberJelly()
-    Row(modifier.heightIn(min = 54.dp).jelly(j, .11f).glass(27.dp, depth = 20.dp, blur = .8.dp, motion = j).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).padding(horizontal = 26.dp, vertical = 10.dp), Arrangement.Center, Alignment.CenterVertically) { Words(text, 16.sp, weight = FontWeight.SemiBold) }
-}
-
-/** How far the shadow of a chosen button reaches. */
-private val SHADE = 20.dp
-
-@Composable
-fun Chips(names: List<String>, chosen: Int, modifier: Modifier = Modifier, padding: Dp = 0.dp, onPick: (Int) -> Unit) {
-    val look = LocalLook.current; val light = LocalLight.current; val state = rememberLazyListState()
+fun Chips(names: List<String>, chosen: Int, modifier: Modifier = Modifier, padding: Dp = 0.dp, each: (Int) -> Modifier = { Modifier }, onPick: (Int) -> Unit) {
+    val look = LocalLook.current; val state = rememberLazyListState()
     LaunchedEffect(chosen) { if (chosen >= 0) state.animateScrollToItem((chosen - 1).coerceAtLeast(0)) }
-    // a scrolling row cuts off whatever leaves it, so it reaches a little further than its buttons do: their shadows need the room
-    val room = (SHADE - padding).coerceAtLeast(0.dp)
-    LazyRow(modifier.layout { m, c -> val r = room.roundToPx() * 2; val p = m.measure(c.copy(minWidth = if (c.minWidth > 0) c.minWidth + r else 0, maxWidth = if (c.hasBoundedWidth) c.maxWidth + r else c.maxWidth)); layout((p.width - r).coerceAtLeast(0), p.height) { p.place(-r / 2, 0) } }, state, PaddingValues(horizontal = padding + room), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(modifier, state, PaddingValues(horizontal = padding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(names) { i, n ->
-            val j = rememberJelly(); val on by animateFloatAsState(if (i == chosen) 1f else 0f, spring(.55f, 300f), label = "chip"); LaunchedEffect(i == chosen) { if (i == chosen) j.kick(9f) }
-            Box(Modifier.height(52.dp).graphicsLayer {
-                // a button on its way out fades instead of being cut
-                val v = state.layoutInfo; val me = v.visibleItemsInfo.firstOrNull { it.index == i }; compositingStrategy = CompositingStrategy.ModulateAlpha
-                if (me != null) { val out = maxOf(-me.offset, me.offset + me.size - (v.viewportEndOffset - v.afterContentPadding)); alpha = (1 - (out - 4.dp.toPx()) / 56.dp.toPx()).coerceIn(0f, 1f) }
-            }.jelly(j, .1f).clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onPick(i) }.semantics { selected = i == chosen }, Alignment.Center) {
-                Box(Modifier.height(40.dp).drawBehind {
-                    val c = CornerRadius(size.height / 2); val q = on.coerceIn(0f, 1f); val line = 1.3.dp.toPx(); val lx = size.width * (.3f + light.x * .3f)
-                    if (q > 0) softShadow(size.height / 2, look.shadow, 9.dp.toPx(), 6.dp.toPx(), .34f * q)
-                    drawRoundRect(lerp(look.chip, look.chipOn, q), cornerRadius = c)
-                    drawRoundRect(Brush.verticalGradient(0f to Color.White.copy(alpha = (if (look.isNight) .14f else .42f) * (.5f + q * .5f)), .42f to Color.White.copy(alpha = .03f), .72f to Color.Transparent, 1f to look.glow.copy(alpha = .30f * q)), cornerRadius = c)
-                    // the edge shines by the lamp and across from it, and nowhere else
-                    fun glint(x: Float, a: Float) = drawRoundRect(Brush.radialGradient(listOf(Color.White.copy(alpha = a), Color.Transparent), Offset(x, if (x < size.width / 2) 0f else size.height), size.width * .42f), Offset(line / 2, line / 2), Size(size.width - line, size.height - line), c, style = Stroke(line))
-                    glint(lx.coerceIn(0f, size.width * .49f), if (look.isNight) .55f else .95f); glint((size.width - lx).coerceAtLeast(size.width * .51f), if (look.isNight) .4f else .8f)
-                }.padding(horizontal = 17.dp), Alignment.Center) { Words(n, 15.sp, weight = FontWeight.SemiBold, lines = 1) }
-            }
+            val j = rememberJelly(); val on by animateFloatAsState(if (i == chosen) 1f else 0f, spring(1f, 500f), label = "chip")
+            Box(each(i).height(44.dp).jelly(j, .07f).drawBehind { drawRoundRect(lerp(look.chip, look.chipOn, on.coerceIn(0f, 1f)), cornerRadius = CornerRadius(size.height / 2)) }.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onPick(i) }.semantics { selected = i == chosen }.padding(horizontal = 18.dp), Alignment.Center) { Words(n, 15.sp, weight = if (i == chosen) FontWeight.Bold else FontWeight.SemiBold, lines = 1) }
         }
     }
 }
@@ -183,6 +190,7 @@ private class Pill(scope: kotlinx.coroutines.CoroutineScope, private val tabs: I
     private var px = FloatArray(0); private var py = FloatArray(0); private var nx = FloatArray(0); private var ny = FloatArray(0); private var h = FloatArray(0); private var v = FloatArray(0)
     var frame by mutableIntStateOf(0); private set
     var left = 0f; var right = 0f; private var vl = 0f; private var vr = 0f; var home = 0; var finger: Offset? = null; var carried = Float.NaN; private var noise = 0f
+    var shown by mutableStateOf(true)
     val slot get() = (W - 10) / tabs; val push get() = 1 + (noise / 2600).coerceAtMost(.9f)
 
     fun size(w: Float, hh: Float) {
@@ -202,6 +210,7 @@ private class Pill(scope: kotlinx.coroutines.CoroutineScope, private val tabs: I
     fun wake() = ticker.wake(::step) { frame++; val busy = noise > 14 || finger != null; if (!busy) { h.fill(0f); v.fill(0f); noise = 0f; left = goal(); right = left + slot }; busy }
 
     private fun step(dt: Float) {
+        if (W < 40) { noise = 0f; return } // not on the screen yet
         val gl = goal(); val gr = gl + slot; val ahead = gl + gr > left + right; val kl = if (ahead) 210f else 460f; val kr = if (ahead) 460f else 210f
         // the front edge pulls away and the back edge follows, so the drop stretches as it travels
         vl += ((gl - left) * kl - vl * if (ahead) 17f else 23f) * dt; vr += ((gr - right) * kr - vr * if (ahead) 23f else 17f) * dt; left += vl * dt; right += vr * dt
@@ -227,25 +236,24 @@ private class Pill(scope: kotlinx.coroutines.CoroutineScope, private val tabs: I
 /** The navigation bar: liquid glass that swells under a finger, with a drop of glass that can be dragged from tab to tab. */
 @Composable
 fun NavBar(tab: Tab, wide: Boolean, modifier: Modifier = Modifier, onPick: (Tab) -> Unit) {
-    val look = LocalLook.current; val light = LocalLight.current; val back = LocalBackdrop.current; val scope = rememberCoroutineScope(); val tabs = Tab.entries; val pick by rememberUpdatedState(onPick)
-    val pill = remember { Pill(scope, tabs.size) }; val l1 = rememberGraphicsLayer(); val l2 = rememberGraphicsLayer(); val skin = remember(l1) { Pane(l1) }; val lens = remember(l2) { Pane(l2) }; val rim = remember { Rim() }; val rim2 = remember { Rim() }; val shade = remember { Shade() }
-    var at by remember { mutableStateOf(Offset.Zero) }; val icons = tabs.map { rememberJelly() }
-    var first by remember { mutableStateOf(true) }; LaunchedEffect(tab) { pill.home = tab.ordinal; pill.wake(); if (first) first = false else { delay(130); icons[tab.ordinal].kick(24f) } }
-    Box(modifier.height(if (wide) 62.dp else 70.dp).widthIn(max = if (wide) 690.dp else 440.dp).fillMaxWidth().onGloballyPositioned { at = it.positionInRoot() }
+    val look = LocalLook.current; val light = LocalLight.current; val back = LocalBackdrop.current; val scope = rememberCoroutineScope(); val tabs = remember(wide) { if (wide) Tab.entries - Tab.Add else Tab.entries }; val pick by rememberUpdatedState(onPick)
+    val pill = remember(wide) { Pill(scope, tabs.size) }; val l1 = rememberGraphicsLayer(); val l2 = rememberGraphicsLayer(); val skin = remember(l1) { Pane(l1) }; val lens = remember(l2) { Pane(l2) }; val rim = remember { Rim() }; val rim2 = remember { Rim() }; val shade = remember { Shade() }
+    var at by remember { mutableStateOf(Offset.Zero) }; val icons = Tab.entries.map { rememberJelly() }
+    var first by remember { mutableStateOf(true) }; LaunchedEffect(tab, wide) { val i = tabs.indexOf(tab); pill.shown = i >= 0; if (i >= 0) pill.home = i; pill.wake(); if (first) first = false else if (i >= 0) { delay(130); icons[i].kick(18f) } }
+    Box(modifier.height(if (wide) 56.dp else 68.dp).widthIn(max = if (wide) 412.dp else 440.dp).fillMaxWidth().onGloballyPositioned { at = it.positionInRoot() }
         .drawBehind {
             pill.frame; pill.size(size.width / density, size.height / density); val r = size.height / 2; val d = density; val shape = pill.outline(d); val pad = 16.dp.toPx(); val lamp = light.lamp(); val canBend = back != null && Build.VERSION.SDK_INT >= 31
-            shade.cast(this, size, r, look.shadow.copy(alpha = .7f), 20.dp, 30.dp, (-12).dp); shade.cast(this, size, r, look.shadow.copy(alpha = .22f), 10.dp, 40.dp, (-8).dp)
+            shade.cast(this, size, r, look.fall, 7.dp, 22.dp, 0.dp)
+            if (look.plain) { drawPath(shape, look.panel); if (pill.shown) drawRoundRect(look.chipOn, Offset(pill.left * d, 5.dp.toPx()), Size((pill.right - pill.left) * d, size.height - 10.dp.toPx()), CornerRadius(r)); return@drawBehind }
             clipPath(shape) {
                 if (canBend) skin.draw(this, back!!, at, size, r, 26.dp.toPx().coerceAtMost(r), pill.push, 2.4.dp.toPx(), lamp, pad = pad, gleam = look.gleam)
-                val tint = look.mix(Color.White, Color(20, 20, 23)); val k = if (canBend) 1f else 1.7f; val a = Offset(-pad, -pad); val b = Size(size.width + 2 * pad, size.height + 2 * pad)
-                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .16f * (1 - .6f * look.night)), .34f to tint.copy(alpha = .40f * k), 1f to tint.copy(alpha = .30f * k)), a, b)
-                // light from the shelves gathers in the bottom of the glass, brightest under the drop
-                fun pool(x: Float, w: Float, alpha: Float) = drawOval(Brush.radialGradient(listOf(look.pool.copy(alpha = alpha), look.pool.copy(alpha = 0f)), Offset(x, size.height + 2.dp.toPx()), w), Offset(x - w, size.height - 24.dp.toPx()), Size(w * 2, 40.dp.toPx()))
-                pool((pill.left + pill.right) / 2 * d, 78.dp.toPx(), .8f); pool(size.width * .14f, 80.dp.toPx(), .45f); pool(size.width * .88f, 80.dp.toPx(), .45f)
+                val tint = look.panel; val k = if (canBend) 1f else 1.25f; val a = Offset(-pad, -pad); val b = Size(size.width + 2 * pad, size.height + 2 * pad)
+                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .16f * (1 - .6f * look.night)), .34f to tint.copy(alpha = .78f * k.coerceAtMost(1.2f)), 1f to tint.copy(alpha = .70f * k)), a, b)
                 sheen(light, look)
             }
             rim.draw(this, shape, size, look, light)
             // ---- the drop ----
+            if (!pill.shown) return@drawBehind
             val w = (pill.right - pill.left) * d; val sy = (1 / kotlin.math.sqrt((pill.right - pill.left) / pill.slot)).coerceIn(.76f, 1.14f); val h = (size.height - 10.dp.toPx()) * sy; val x = pill.left * d; val y = (size.height - h) / 2; val s = Size(w, h); val q = s.minDimension / 2
             translate(x, y) {
                 val drop = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, CornerRadius(q))) }
@@ -253,8 +261,8 @@ fun NavBar(tab: Tab, wide: Boolean, modifier: Modifier = Modifier, onPick: (Tab)
                 clipPath(drop) {
                     if (canBend) lens.draw(this, back!!, at + Offset(x, y), s, q, 20.dp.toPx().coerceAtMost(q), 1 + (pill.push - 1) * 1.5f, .4.dp.toPx(), lamp, gleam = look.gleam)
                     val on = look.chipOn.copy(alpha = 1f)
-                    drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = .28f * (1 - .6f * look.night)), .38f to on.copy(alpha = .36f), 1f to on.copy(alpha = .56f), start = Offset(w * .2f, 0f), end = Offset(w * .7f, h)), size = s)
-                    drawOval(Brush.radialGradient(listOf(look.glow.copy(alpha = .75f), look.glow.copy(alpha = 0f)), Offset(w / 2, h), w * .5f), Offset(0f, h * .6f), Size(w, h * .6f))
+                    drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = .28f * (1 - .8f * look.night)), .38f to on.copy(alpha = .80f), 1f to on.copy(alpha = .92f), start = Offset(w * .2f, 0f), end = Offset(w * .7f, h)), size = s)
+                    drawOval(Brush.radialGradient(listOf(look.glow.copy(alpha = .22f), look.glow.copy(alpha = 0f)), Offset(w / 2, h), w * .5f), Offset(0f, h * .6f), Size(w, h * .6f))
                 }
                 rim2.draw(this, drop, s, look, light)
             }
@@ -280,10 +288,10 @@ fun NavBar(tab: Tab, wide: Boolean, modifier: Modifier = Modifier, onPick: (Tab)
         }.padding(5.dp)) {
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { i, t ->
-                val (icon, name) = when (t) { Tab.Library -> Icons.library to "Library"; Tab.Awards -> Icons.awards to "Awards"; Tab.Add -> Icons.add to "Add books"; Tab.Settings -> Icons.gear to "Settings" }
+                val (icon, name) = when (t) { Tab.Library -> Icons.library to "Library"; Tab.Awards -> Icons.awards to "Awards"; Tab.Add -> Icons.add to (if (wide) "Add books" else "Add"); Tab.Settings -> Icons.gear to "Settings" }
                 val m = Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onPick(t) }.semantics { selected = t == tab }
-                if (wide) Row(m, Arrangement.Center, Alignment.CenterVertically) { Icon(icon, Modifier.jiggle(icons[i]), size = 21.dp); Spacer(Modifier.width(8.dp)); Words(name, 15.sp, weight = FontWeight.SemiBold, lines = 1) }
-                else Column(m, Arrangement.Center, Alignment.CenterHorizontally) { Icon(icon, Modifier.jiggle(icons[i]), size = 23.dp); Words(name, 12.sp, weight = FontWeight.SemiBold, lines = 1) }
+                if (wide) Row(m, Arrangement.Center, Alignment.CenterVertically) { Icon(icon, Modifier.jiggle(icons[i]), size = 21.dp); Spacer(Modifier.width(8.dp)); Words(name, 16.sp, weight = if (t == tab) FontWeight.Bold else FontWeight.SemiBold, lines = 1) }
+                else Column(m, Arrangement.Center, Alignment.CenterHorizontally) { Icon(icon, Modifier.jiggle(icons[i]), size = 22.dp, width = 2f); Spacer(Modifier.height(2.dp)); Words(name, 13.sp, weight = if (t == tab) FontWeight.Bold else FontWeight.SemiBold, lines = 1) }
             }
         }
     }
@@ -299,56 +307,31 @@ private class Ball(scope: kotlinx.coroutines.CoroutineScope, var goal: Float) {
         ticker.wake({ dt -> v += ((goal - q) * 230 - v * 15) * dt; q += v * dt; pv += (((if (held) .14f else 0f) - p) * 420 - pv * 13) * dt; p += pv * dt }) { val busy = abs(v) + abs(goal - q) + (abs(pv) + abs((if (held) .14f else 0f) - p)) * 9 > .1f; if (!busy) { q = goal; v = 0f; p = if (held) .14f else 0f; pv = 0f }; x = q; press = p; stretch = (abs(v) / 1500).coerceAtMost(.34f); busy } }
 }
 
-/** Day and night: a ball of clear glass on a lit track. The track is seen through it, bent and upside down at the rim. */
+/** On or off: a ball of clear glass on a coloured track, which is seen through it, bent at the rim. */
 @Composable
-fun NightSwitch(on: Boolean, label: String, modifier: Modifier = Modifier, plain: Boolean = false, onChange: (Boolean) -> Unit) {
-    val look = LocalLook.current; val light = LocalLight.current; val scope = rememberCoroutineScope(); val ball = remember { Ball(scope, if (on) 60f else 0f) }; val q by animateFloatAsState(if (on) 1f else 0f, tween(420), label = "glow")
-    LaunchedEffect(on) { ball.goal = if (on) 60f else 0f; ball.wake() }
+fun NightSwitch(on: Boolean, label: String, modifier: Modifier = Modifier, plain: Boolean = true, onChange: (Boolean) -> Unit) {
+    val look = LocalLook.current; val light = LocalLight.current; val scope = rememberCoroutineScope(); val ball = remember { Ball(scope, if (on) 24f else 0f) }; val q by animateFloatAsState(if (on) 1f else 0f, tween(260), label = "glow")
+    LaunchedEffect(on) { ball.goal = if (on) 24f else 0f; ball.wake() }
     val track = rememberBackdrop(LocalBackdrop.current); val shade = remember { Shade() }
-    val sun = remember { PathParser().parsePathString("M12 7.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400").toPath() }
-    val moon = remember { PathParser().parsePathString("M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z").toPath() }
-    Box(modifier.size(116.dp, 56.dp).toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch) { onChange(it) }.semantics { contentDescription = label }
+    Box(modifier.size(64.dp, 48.dp).toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch) { onChange(it) }.semantics { contentDescription = label }
         .pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial); ball.held = true; ball.wake(); try { untilLifted(d.id) } finally { ball.held = false; ball.wake() } } }) {
-        Box(Modifier.fillMaxSize().backdrop(track)) {
-            Canvas(Modifier.padding(horizontal = 6.dp, vertical = 9.dp).fillMaxSize()) {
-                val c = CornerRadius(size.height / 2); val pill = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, c)) }
-                // by day a soft shadow lies under it; at night it pours blue light on the wall
-                shade.cast(this, size, size.height / 2, Color(60, 50, 30).copy(alpha = .42f * (1 - q)), 7.dp, 20.dp, (-4).dp); if (q > 0) { shade.cast(this, size, size.height / 2, (if (plain) look.accent(Color(0xFF0E55D8)) else Color(0xFF0024FF)).copy(alpha = (if (plain) .7f else .85f) * q * look.lamps), 12.dp, 26.dp, (-3).dp); shade.cast(this, size, size.height / 2, (if (plain) look.accent(Color(0xFF1673F0)) else Color(0xFF2A3CFF)).copy(alpha = .5f * q * look.lamps), 6.dp, 40.dp, 2.dp) }
-                clipPath(pill) {
-                    // a tube of pale glass with a pool of light inside, which fades out before the far end
-                    drawRect(lerp(Color(0xB89EA9AD), if (plain) look.accent(Color(0xFF0E55D8)) else Color(0xFF2A1AD8), q))
-                    fun pool(x: Float, w: Float, h: Float, vararg stops: Pair<Float, Color>) = scale(1f, h / w, Offset(size.width * x, size.height / 2)) { val r = w.dp.toPx(); drawCircle(Brush.radialGradient(*stops, center = Offset(size.width * x, size.height / 2), radius = r), r, Offset(size.width * x, size.height / 2)) }
-                    if (q < 1) { val y = if (plain) Color(0xFFC3D0E4) else Color(0xFFFFC400); drawRect(y.copy(alpha = .16f * (1 - q))); pool(.32f, 78f, 58f, 0f to y.copy(alpha = 1 - q), .60f to y.copy(alpha = 1 - q), .74f to y.copy(alpha = .8f * (1 - q)), 1f to y.copy(alpha = 0f)) }
-                    if (q > 0) { val a = if (plain) look.accent(Color(0xFF2E9BFF)) else Color(0xFF8F0AFF); val b = if (plain) look.accent(Color(0xFF1673F0)) else Color(0xFF5A12F0); pool(.52f, 62f, 40f, 0f to a.copy(alpha = q), .34f to a.copy(alpha = q), .72f to b.copy(alpha = q), 1f to b.copy(alpha = 0f)) }
-                    drawRoundRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .50f), .22f to Color.Transparent, .84f to Color.Transparent, 1f to Color(20, 0, 60).copy(alpha = .30f)), cornerRadius = c)
-                }
-                drawRoundRect(Color.White.copy(alpha = .32f), cornerRadius = c, style = Stroke(1.dp.toPx()))
-            }
-            val off = Color(0xFF26324A); Words(if (plain) "Off" else "Day", 15.sp, Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).graphicsLayer { alpha = 1 - q }, if (plain) off else Color(0xFF3B2600), FontWeight.SemiBold)
-            Words(if (plain) "On" else "Night", 15.sp, Modifier.align(Alignment.CenterStart).padding(start = if (plain) 25.dp else 19.dp).graphicsLayer { alpha = q }, Color.White, FontWeight.SemiBold)
-        }
+        Box(Modifier.fillMaxSize().backdrop(track)) { Canvas(Modifier.padding(3.dp, 7.dp).fillMaxSize()) { drawRoundRect(lerp(look.off, look.button, q), cornerRadius = CornerRadius(size.height / 2)) } }
         val l = rememberGraphicsLayer(); val pane = remember(l) { Pane(l) }; val rim = remember { Rim() }; var at by remember { mutableStateOf(Offset.Zero) }
         Canvas(Modifier.fillMaxSize().onGloballyPositioned { at = it.positionInRoot() }) {
-            val w = 47.dp.toPx() * (1 + ball.stretch + ball.press); val h = 47.dp.toPx() * (1 - ball.stretch * .7f + ball.press); val cx = (28 + ball.x).dp.toPx(); val x = cx - w / 2; val y = size.height / 2 - h / 2; val s = Size(w, h); val r = s.minDimension / 2
+            val big = if (look.plain) 26f else 29f; val w = big.dp.toPx() * (1 + ball.stretch + ball.press); val h = big.dp.toPx() * (1 - ball.stretch * .7f + ball.press); val x = (20 + ball.x).dp.toPx() - w / 2; val y = size.height / 2 - h / 2; val s = Size(w, h); val r = s.minDimension / 2
             translate(x, y) {
-                val shape = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, CornerRadius(w / 2, h / 2))) }; val ring = if (plain) lerp(Color(190, 205, 228), Color(120, 190, 255), q) else lerp(Color(255, 190, 40), Color(200, 90, 255), q)
-                clipPath(Path().apply { op(Path().apply { addRect(androidx.compose.ui.geometry.Rect(-w, -h, w * 2, h * 2)) }, shape, PathOperation.Difference) }) { shade.cast(this, s, r, Color(10, 0, 60).copy(alpha = .45f), 6.dp, 12.dp, (-5).dp) }
+                shade.cast(this, s, r, Color(10, 0, 20).copy(alpha = .30f), 2.dp, 6.dp, (-1).dp)
+                if (look.plain || Build.VERSION.SDK_INT < 33) { drawOval(Color.White, size = s); return@translate }
+                val shape = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, CornerRadius(w / 2, h / 2))) }
                 clipPath(shape) {
-                    // clear in the middle: the pill runs straight through. Only the outer 12 dp are curved, and they bend its edges round
-                    if (Build.VERSION.SDK_INT >= 33) pane.draw(this, track, at + Offset(x, y), s, r, 10.dp.toPx(), 1.1f + ball.stretch * 2.2f + abs(ball.press) * 1.5f, .2.dp.toPx(), light.lamp())
-                    // colour gathers in the thick rim, as in the edge of a glass marble
-                    drawRect(Brush.radialGradient(0f to Color.Transparent, .74f to ring.copy(alpha = 0f), .90f to ring.copy(alpha = .22f), 1f to ring.copy(alpha = .78f), center = Offset(w / 2, h / 2), radius = w / 2), size = s)
-                    val lx = w * (.5f + light.x * .2f); drawOval(Brush.radialGradient(listOf(Color.White.copy(alpha = .75f), Color.Transparent), Offset(lx, h * .055f), w * .3f), Offset(lx - w * .3f, h * .015f), Size(w * .6f, h * .10f)); drawOval(Brush.radialGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent), Offset(w - lx, h * .94f), w * .24f), Offset(w - lx - w * .24f, h * .90f), Size(w * .48f, h * .075f))
+                    pane.draw(this, track, at + Offset(x, y), s, r, 8.dp.toPx(), 1.1f + ball.stretch * 2.2f + abs(ball.press) * 1.5f, .2.dp.toPx(), light.lamp())
+                    // milky in the middle, clear towards the rim
+                    drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = .96f), .62f to Color.White.copy(alpha = .90f), .84f to Color.White.copy(alpha = .52f), 1f to Color.White.copy(alpha = .30f), center = Offset(w / 2, h / 2), radius = w / 2), size = s)
                 }
-                rim.draw(this, shape, s, look, light, .8f)
-                if (!plain) withIcon(Offset(w / 2, h / 2), 19.dp.toPx() / 24) { drawCircle(Color(0xFF3B2600).copy(alpha = 1 - q), 4.2f, Offset(12f, 12f)); drawPath(sun, Color(0xFF3B2600).copy(alpha = 1 - q), style = Stroke(2.2f, cap = StrokeCap.Round)); drawPath(moon, Color.White.copy(alpha = q)) }
+                rim.draw(this, shape, s, look, light, .6f)
             }
         }
     }
-}
-
-private inline fun androidx.compose.ui.graphics.drawscope.DrawScope.withIcon(c: Offset, s: Float, crossinline f: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
-    drawContext.canvas.save(); drawContext.canvas.translate(c.x - 12 * s, c.y - 12 * s); drawContext.canvas.scale(s, s); f(); drawContext.canvas.restore()
 }
 
 class Drop(val label: String, val color: Color, val ink: Color, val width: Dp, val height: Dp = 48.dp, val icon: String? = null, val text: String? = null, val size: Int = 16, val onClick: () -> Unit)

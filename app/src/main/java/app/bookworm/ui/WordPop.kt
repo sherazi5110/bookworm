@@ -68,7 +68,7 @@ fun WordPop(word: Rect, text: String, pen: Int?, canMark: Boolean, dictionary: D
 @Composable
 fun Flat(text: String, modifier: Modifier = Modifier, icon: String? = null, radius: Dp = 22.dp, main: Boolean = false, pad: Dp = 14.dp, onClick: () -> Unit) {
     val look = LocalLook.current; val j = rememberJelly()
-    Row(modifier.heightIn(min = 48.dp).jelly(j, .12f).clip(RoundedCornerShape(radius)).background(if (main) look.bar1.copy(alpha = if (look.isNight) .30f else .20f) else look.chip).tap(text, onClick).padding(horizontal = pad), Arrangement.Center, Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = 48.dp).jelly(j, .12f).clip(RoundedCornerShape(radius)).background(if (main) look.chipOn else look.chip).tap(text, onClick).padding(horizontal = pad), Arrangement.Center, Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, Modifier.jiggle(j), size = 20.dp); Spacer(Modifier.width(8.dp)) }
         Words(text, 15.sp, Modifier.clearAndSetSemantics {}, weight = FontWeight.SemiBold, lines = 1)
     }

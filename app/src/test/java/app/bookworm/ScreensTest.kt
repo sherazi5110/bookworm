@@ -66,6 +66,8 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletHelpTest : Walk() { @Test fun help() = help("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneSoundsTest : Walk() { @Test fun sounds() = sounds("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletSoundsTest : Walk() { @Test fun sounds() = sounds("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneTourTest : Walk() { @Test fun day() = tour("phone", false); @Test fun night() = tour("phone", true) }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletTourTest : Walk() { @Test fun day() = tour("tablet", false); @Test fun night() = tour("tablet", true) }
 abstract class Walk {
     // the drawing library looks up its classes once, and has to do it from this thread
     init { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4)) }
@@ -80,6 +82,17 @@ abstract class Walk {
     private val model get() = androidx.lifecycle.ViewModelProvider(rule.activity)[AppModel::class.java]
 
     @org.junit.Before fun fresh() { rule.activity.filesDir.deleteRecursively(); rule.activity.filesDir.mkdirs(); model.forget(); model.fill(testBooks(model.getApplication<android.app.Application>())) }
+
+    /** Every place in the app once, as it looks. */
+    protected fun tour(q: String, night: Boolean) {
+        val p = q + if (night) "-n" else "-d"; model.setNight(night); val l = model.books; for (b in l.take(4)) { model.open(b); settle(); rule.runOnUiThread { model.closeBook() }; settle() }; model.readFor(l[0], 70 * 60); settle(); model.won = emptyList(); model.message = null
+        shot("$p-01-library"); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))[0].performScrollToNode(hasText("Your awards")); shot("$p-02-library-end")
+        model.settings { it.copy(spines = true) }; model.down = 0 to 0; settle(); shot("$p-03-spines"); model.settings { it.copy(spines = false) }
+        model.held = Held.Volume(l[0].id); shot("$p-04-options"); rule.onNodeWithText("Section").performClick(); shot("$p-05-section"); model.held = null
+        model.detail = l[0]; shot("$p-06-book"); rule.onAllNodesWithText("Notes").onLast().performClick(); shot("$p-07-notes"); rule.onAllNodesWithText("Options").onLast().performClick(); shot("$p-08-book-options"); model.detail = null
+        model.tab = Tab.Awards; shot("$p-09-awards"); model.tab = Tab.Add; shot("$p-10-add"); model.tab = Tab.Settings; shot("$p-11-settings"); model.settingsTab = 0; shot("$p-12-appearance"); model.settingsTab = 1; shot("$p-13-set-library"); model.settingsTab = 3; shot("$p-14-set-listening")
+        model.tab = Tab.Library; model.editing = l[0]; shot("$p-15-cover"); model.editing = null; settle(); model.discard(l[1]); settle(); rule.mainClock.autoAdvance = false; shot("$p-16-undo"); rule.mainClock.autoAdvance = true
+    }
 
     /** Holds what is at [from] and carries it to [to]; [rest] is how long it stays there before it is let go. */
     private fun haul(from: Offset, to: Offset, name: String? = null, rest: Long = 200) {
@@ -447,7 +460,7 @@ abstract class Walk {
         rule.onNodeWithContentDescription(name(b), useUnmergedTree = true).performTouchInput { swipeRight(0f, 1200f, 300) }; settle(); assertEquals(from, box(name(a))); model.fill(kept.filter { x -> x.genre != "Mine" || shelf.books.take(6).any { it.id == x.id } }); settle()
         // ---- ornaments ----
         model.arrange("Mine", listOf(Thing(0, "tulips", 1), Thing(1, "lamp", 3), Thing(2, "vase", 4))); settle(); shot("$p-things"); val lamp = rule.onAllNodesWithContentDescription("Mushroom lamp")[0]; fun thing(i: Int) = model.things("Mine").first { it.id == i }
-        lamp.performClick(); settle(); assertTrue(thing(1).lit); shot("$p-lit"); model.setNight(true); settle(); shot("$p-lit-night"); model.settings { it.copy(dim = true, dark = 1) }; shot("$p-lit-black"); model.settings { it.copy(dim = false, dark = 0) }; model.setNight(false); lamp.performClick(); settle(); assertFalse(thing(1).lit); assertNull(model.held)
+        lamp.performClick(); settle(); assertTrue(thing(1).lit); shot("$p-lit"); model.setNight(true); settle(); shot("$p-lit-night"); model.settings { it.copy(dim = true, accent = 1) }; shot("$p-lit-black"); model.settings { it.copy(dim = false, accent = 0) }; model.setNight(false); lamp.performClick(); settle(); assertFalse(thing(1).lit); assertNull(model.held)
         fun drag(i: String, by: Float) { val n = rule.onAllNodesWithContentDescription(i)[0]; n.performTouchInput { down(center) }; Thread.sleep(20); rule.mainClock.advanceTimeBy(560); org.robolectric.shadows.ShadowLooper.idleMainLooper(); repeat(10) { rule.onRoot().performTouchInput { moveBy(Offset(by / 10, 0f)) }; rule.mainClock.advanceTimeBy(32) }; if (by > 0) shot("$p-sliding"); rule.onRoot().performTouchInput { up() }; settle() }
         val step = box("Mushroom lamp"); drag("Tulips", step.right - box("Tulips").left); assertTrue("${thing(0)}", thing(0).at > 1); assertNull(model.held); val then = thing(0).at; drag("Tulips", -rule.density.density * 400); assertTrue("${thing(0)}", thing(0).at < then)
         rule.onAllNodesWithContentDescription("Mushroom lamp")[0].performTouchInput { longClick(center, 1200) }; settle(); assertEquals(Held.Piece("Mine", 1), model.held); shot("$p-ornaments"); act(rule.onNodeWithText("Plants")); shot("$p-plants"); act(rule.onAllNodesWithContentDescription("Cactus").onLast()); assertEquals("cactus", thing(1).kind); assertNull(model.held); shot("$p-swapped")
@@ -464,8 +477,8 @@ abstract class Walk {
         model.tab = Tab.Library; model.message = null
         // whatever colour the buttons have, the wall is the same pale grey by day and black at night
         fun wall(name: String): Int { shot(name); val v = rule.activity.window.decorView; val pic = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); android.view.PixelCopy.request(rule.activity.window, pic, {}, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); return pic.getPixel(3, 3) }
-        for (i in listOf(0, 2, 7, 12, app.bookworm.ui.DAYS.lastIndex)) { model.setNight(false); model.settings { it.copy(day = i) }; assertEquals(0xFFE8E9EB.toInt(), wall("$p-day-$i")) }; for (i in listOf(0, 4, 7, 12, app.bookworm.ui.NIGHTS.lastIndex)) { model.setNight(true); model.settings { it.copy(dark = i) }; assertEquals(android.graphics.Color.BLACK, wall("$p-night-$i")) }
-        model.setNight(false); model.settings { it.copy(day = 0, dark = 0) }
+        for (i in app.bookworm.ui.ACCENTS.indices step 3) { model.setNight(false); model.settings { it.copy(accent = i) }; assertEquals(0xFFE8E9EC.toInt(), wall("$p-day-$i")) }; for (i in app.bookworm.ui.ACCENTS.indices step 3) { model.setNight(true); model.settings { it.copy(accent = i) }; assertEquals(0xFF0C0A0E.toInt(), wall("$p-night-$i")) }
+        model.setNight(false); model.settings { it.copy(accent = 0) }
     }
 
     /** Shelves fill the screen, nothing goes up or down, books come before ornaments, and too many books for a shelf lie in piles. */
@@ -499,26 +512,26 @@ abstract class Walk {
 
     /** The room in its other colours. */
     protected fun colours(p: String) {
-        for (i in 1..6) { model.settings { it.copy(day = i) }; shot("$p-day-$i") }
-        model.setNight(true); for (i in 1..6) { model.settings { it.copy(dark = i) }; shot("$p-dark-$i") }
-        model.settings { it.copy(dim = true, dark = 1) }; shot("$p-black"); model.detail = model.books.first { it.title == "Treasure Island" }; shot("$p-black-detail"); model.detail = null; model.tab = Tab.Settings; shot("$p-black-settings"); model.setNight(false); model.settings { it.copy(day = 1) }; shot("$p-lilac-settings"); model.tab = Tab.Library
+        for (i in 1..6) { model.settings { it.copy(accent = i) }; shot("$p-day-$i") }
+        model.setNight(true); for (i in 1..6) { model.settings { it.copy(accent = i) }; shot("$p-dark-$i") }
+        model.settings { it.copy(dim = true, accent = 1) }; shot("$p-black"); model.detail = model.books.first { it.title == "Treasure Island" }; shot("$p-black-detail"); model.detail = null; model.tab = Tab.Settings; shot("$p-black-settings"); model.setNight(false); model.settings { it.copy(accent = 6) }; shot("$p-lilac-settings"); model.tab = Tab.Library
         // the light under the shelves
-        model.settings { it.copy(dim = false, dark = 0) }; model.setNight(true); model.tab = Tab.Library; for ((n, c) in listOf("purple" to 0xFFA468FF, "blue" to 0xFF4C7DFF, "red" to 0xFFFF4A3D, "green" to 0xFF57E07A)) { model.settings { it.copy(strip = c.toInt()) }; shot("$p-strip-$n") }; model.settings { it.copy(strip = 0xFFFF8A2B.toInt(), power = .3f) }; shot("$p-strip-low"); model.settings { it.copy(power = 1.6f) }; shot("$p-strip-high"); model.settings { it.copy(power = 0f) }; shot("$p-strip-off")
+        model.settings { it.copy(dim = false, accent = 0) }; model.setNight(true); model.tab = Tab.Library; for ((n, c) in listOf("purple" to 0xFFA468FF, "blue" to 0xFF4C7DFF, "red" to 0xFFFF4A3D, "green" to 0xFF57E07A)) { model.settings { it.copy(strip = c.toInt()) }; shot("$p-strip-$n") }; model.settings { it.copy(strip = 0xFFFF8A2B.toInt(), power = .3f) }; shot("$p-strip-low"); model.settings { it.copy(power = 1.6f) }; shot("$p-strip-high"); model.settings { it.copy(power = 0f) }; shot("$p-strip-off")
         model.settings { it.copy(strip = null, power = 1f) }; model.tab = Tab.Settings; model.settingsTab = 0; settle(); fun act(n: String) { rule.onNodeWithContentDescription(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
         rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle(); act("Purple light"); assertEquals(0xFFA468FF.toInt(), model.memory.settings.strip); shot("$p-strip-set"); act("A colour of your own"); rule.onNodeWithContentDescription("Shade").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(120f) }; settle(); shot("$p-strip-own"); assertNotEquals(0xFFA468FF.toInt(), model.memory.settings.strip); act("White light"); assertNull(model.memory.settings.strip); model.setNight(false); model.tab = Tab.Library
-        model.settings { it.copy(day = 0) }; shot("$p-day-0")
+        model.settings { it.copy(accent = 0) }; shot("$p-day-0")
     }
 
     /** The light under the shelves in its moods, the many colours for buttons, and glass that shines no more than it should in the dark. */
     protected fun lights(p: String) {
         model.setNight(true); settle(); shot("$p-white"); fun act(n: String) { rule.onNodeWithContentDescription(n).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
-        model.settings { it.copy(strip = 0xFFFF6FB5.toInt(), power = .23f, dark = 4) }; shot("$p-low"); model.settings { it.copy(power = 1f) }; shot("$p-pink")
-        model.tab = Tab.Settings; model.settingsTab = 0; settle(); shot("$p-set"); act("At night, a colour of your own"); assertEquals(-1, model.memory.settings.dark); shot("$p-own"); act("Lime"); assertTrue(model.memory.settings.dark > 6)
+        model.settings { it.copy(strip = 0xFFFF6FB5.toInt(), power = .23f, accent = 4) }; shot("$p-low"); model.settings { it.copy(power = 1f) }; shot("$p-pink")
+        model.tab = Tab.Settings; model.settingsTab = 0; settle(); shot("$p-set"); act("A colour of your own"); assertEquals(-1, model.memory.settings.accent); shot("$p-own"); act("Teal"); assertEquals(4, model.memory.settings.accent)
         rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle()
         for (m in listOf("Sunset", "Neon", "Northern lights", "Candlelight")) { act(m); shot("$p-mood-$m"); model.tab = Tab.Library; settle(); shot("$p-wall-$m"); model.tab = Tab.Settings; settle(); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).onLast().performScrollToIndex(1); settle() }
         assertEquals(1, model.memory.settings.blend); act("Green as second colour"); assertEquals(0xFF57E07A.toInt(), model.memory.settings.second); act("Plain white"); assertEquals(0, model.memory.settings.blend); assertNull(model.memory.settings.strip)
         // all of it is still there after a restart
-        val s = model.memory.settings.copy(dayOwn = 0xFF123456.toInt(), day = -1, edges = .4f, second = 0xFF7A35D8.toInt(), blend = 2); assertEquals(s, app.bookworm.data.Store.parse(app.bookworm.data.Store.json(app.bookworm.data.Memory(settings = s))).settings)
+        val s = model.memory.settings.copy(dayOwn = 0xFF123456.toInt(), day = -1, edges = .4f, second = 0xFF7A35D8.toInt(), blend = 2, accent = -1, plain = true, plants = 1, sun = true, spines = true, sortBy = 3, hideDone = true, goal = 30, today = false, quiet = true, menus = 2, contrast = true, calm = true, hidden = true, unwon = false, tell = false, keys = true, sunset = true); assertEquals(s, app.bookworm.data.Store.parse(app.bookworm.data.Store.json(app.bookworm.data.Memory(settings = s))).settings)
     }
 
     /** Pictures of one's own, cut into figurines: with OWN=file that picture, else a drawn one. */
@@ -567,7 +580,7 @@ abstract class Walk {
         model.closeBook(); val f = File(rule.activity.cacheDir, "River.txt").apply { writeText((1..40).joinToString("\n\n") { "The melancholy captain walked slowly towards the distant harbour, and the mice ran before him under a silver sky." }) }; model.import(listOf(android.net.Uri.fromFile(f))); clock.autoAdvance = true; settle(); model.detail = null; model.message = null; model.open(model.memory.imported.first()); settle(); settle(); clock.autoAdvance = false
         rule.onRoot().performTouchInput { down(Offset(width * .4f, height * .55f)) }; roll(4); Thread.sleep(600); clock.advanceTimeBy(600); roll(4); rule.onRoot().performTouchInput { up() }; roll(24); rule.onNodeWithContentDescription("Dictionary").performClick(); roll(44); rule.onNodeWithContentDescription("Close the dictionary").performClick(); roll(12)
         rule.onRoot().performTouchInput { down(Offset(width * .95f, height * .9f)) }; roll(16) { i -> rule.onRoot().performTouchInput { moveTo(Offset(width * (.95f - .055f * i), height * (.9f - .012f * i))) } }; rule.onRoot().performTouchInput { up() }; roll(24)
-        model.closeBook(); model.message = null; roll(8); model.setNight(true); roll(16); for (i in 1..3) { model.settings { it.copy(dark = i) }; roll(14) }; model.settings { it.copy(dim = true, dark = 1) }; roll(24); clock.autoAdvance = true
+        model.closeBook(); model.message = null; roll(8); model.setNight(true); roll(16); for (i in 1..3) { model.settings { it.copy(accent = i) }; roll(14) }; model.settings { it.copy(dim = true, accent = 1) }; roll(24); clock.autoAdvance = true
     }
 
     // ---- the advert: real screens, filmed on the app's own clock. Only when asked: ADVERT=folder with the voices and the comic ----
@@ -581,7 +594,7 @@ abstract class Walk {
         fun ease(i: Int, k: Int) = (i + 1f).div(k).let { it * it * (3 - 2 * it) }
         fun drag(a: Offset, b: Offset, k: Int, after: Int = 0) { root().performTouchInput { down(a) }; roll(k) { i -> root().performTouchInput { moveTo(a + (b - a) * ease(i, k)) } }; root().performTouchInput { up() }; roll(after) }
         fun press(m: SemanticsMatcher) = rule.onAllNodes(m).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        val m = model; m.settings { it.copy(day = 2, dark = 4) }; val full = File(home, "text").listFiles()!!.associateBy { it.nameWithoutExtension }
+        val m = model; m.settings { it.copy(accent = 5) }; val full = File(home, "text").listFiles()!!.associateBy { it.nameWithoutExtension }
         m.fill(m.books.filter { it.title != "The Long Walk" }.map { b -> b.copy(genre = when (b.genre) { "Mystery" -> "Novels"; "Fantasy" -> "Adventure"; else -> b.genre }, filePath = full[b.id]?.let { f -> File(rule.activity.filesDir, "${b.id}-all.txt").also { f.copyTo(it, true) }.path } ?: b.filePath) })
         for ((id, at) in listOf("wuther" to 40_000, "expect" to 260_000, "dracula" to 120_000, "hound" to 210_000)) m.books.firstOrNull { it.id == id }?.let { b -> m.open(b, null); settle(); m.openAt(b, at); settle(); m.closeBook(); settle() }
         m.detail = null; m.message = null; settle(); settle(); clock.autoAdvance = false; roll(2)

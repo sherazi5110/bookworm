@@ -59,78 +59,42 @@ fun Ask(show: Boolean, title: String, text: String, yes: String, over: Backdrop,
 }
 
 @Composable
-internal fun Card(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().sheet(32.dp).padding(22.dp), Arrangement.spacedBy(12.dp)) { Heading(title, 22.sp); content() }
+internal fun Card(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().sheet(32.dp).padding(22.dp), Arrangement.spacedBy(12.dp)) { Part(title); content() }
 
 @Composable
-internal fun Choice(name: String, note: String, on: Boolean, plain: Boolean = true, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-    Column(Modifier.weight(1f)) { Words(name, 17.sp, weight = FontWeight.SemiBold); if (note.isNotEmpty()) Words(note, 15.sp, color = LocalLook.current.soft) }; NightSwitch(on, name, plain = plain, onChange = onChange)
-}
-
-/** Drops of colour to choose from. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Colours(name: String, all: List<Tint>, chosen: Int, own: Int?, wall: Color, light: Color, onOwn: (Int) -> Unit, onPick: (Int) -> Unit) {
-    val look = LocalLook.current; Words("$name: ${if (chosen < 0) "Your own" else all.getOrElse(chosen) { all[0] }.name}", 17.sp, weight = FontWeight.SemiBold)
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-        all.forEachIndexed { i, t ->
-            val j = rememberJelly(); val on = i == chosen
-            androidx.compose.foundation.Canvas(Modifier.size(50.dp).jelly(j, .2f).tap(t.name) { onPick(i) }.semantics { selected = on }) {
-                val r = size.minDimension / 2 - 5.dp.toPx(); val c = center; val a = t.of(wall); val b = t.of(light)
-                drawCircle(b.copy(alpha = .35f), r + 1.dp.toPx(), c + androidx.compose.ui.geometry.Offset(0f, 2.5.dp.toPx())); drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0f to b, .55f to androidx.compose.ui.graphics.lerp(a, b, .45f), 1f to a, center = c + androidx.compose.ui.geometry.Offset(0f, r * .7f), radius = r * 1.8f), r, c)
-                drawOval(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = .75f), Color.Transparent), c.y - r * .9f, c.y - r * .1f), androidx.compose.ui.geometry.Offset(c.x - r * .62f, c.y - r * .9f), androidx.compose.ui.geometry.Size(r * 1.24f, r * .8f))
-                if (on) drawCircle(look.text, r + 3.5.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.2.dp.toPx()))
-            }
-        }
-        Bulb("$name, a colour of your own", null, chosen < 0) { onOwn(own ?: light.toArgb()) }
-    }
-    if (chosen < 0) Mixer(own ?: light.toArgb()) { onOwn(it) }
+internal fun Choice(name: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Words(name, 16.sp, weight = FontWeight.SemiBold); if (note.isNotEmpty()) Words(note, 14.sp, color = LocalLook.current.soft) }; NightSwitch(on, name, onChange = onChange)
 }
 
 /** What is new, for the update card. */
 private val NEWS = listOf("Bookworm is now free software under the GNU GPL 3, and comics in RAR files are opened by a new, free reader. Very old ones open too, and a comic split into several files says so", "Put right: Bookworm no longer stops when you say yes to helping to improve it", "Light under the shelves that looks real: it falls on the wall and the books and fades. Twelve moods, a second colour, 22 colours and your own (Settings, Appearance)", "Many more colours for buttons and titles, and any colour of your own", "Calmer glass in the dark, and a slider for how much its edges shine", "Your own figurines on the shelves: choose a picture, and every figure on it is cut out by itself. Hold an empty place on a shelf and choose Figurines", "The narrator starts sooner, no longer stops half way, and leaves out no first lines", "Manga: read from the right, with different voices for the characters", "With your own AI key, comics get the right speakers, names, feelings and sounds", "You can help to improve Bookworm: Settings, Help. Nothing is shared unless you say yes", "The first version for everyone to test. Tell us how it is under Settings, Help", "More sounds: the call to prayer, reciting, prayers, sutras, bugles and bagpipes", "Settings, Help: a log of what the app does, and a report that goes straight to GitHub when something is wrong", "Scanned comics are read aloud on the full screen: the balloon being read is lit, tap for the player", "The narrator finds the order of the balloons by itself, gives each character a voice and keeps it; put it right under Who speaks", "Comics have sounds too: a painted BOOM is heard", "Over 200 sounds for stories: trains, planes, crowds, laughter, tears, fights, animals, church bells, monks, ghosts, magic, instruments and more. Hear them all, and turn off what you do not want, under Settings, Narrator", "Comics find their own section, title and issue", "A large voice model on your own computer, such as Qwen3-TTS, can read your books in a tone that suits them (Settings, Integrations)", "A section for comics and manga, which also opens CBR and CB7 files", "Read comics page by page, panel by panel or as one long strip, from either side", "Comics are read aloud: a narrator for the captions and other voices for the speakers. Change them under Who speaks", "English poems run on where their sentences do, and old words such as lov’d, heav’n and i’ th’ are said whole", "The library slides freely from side to side, without stopping at pages", "Go straight to any page of a book", "Zoom into PDF and picture pages with two fingers or two taps, and cut off their white edges", "Brightness, warm light, page and text colours, darker black, stronger letters, line spacing and margins", "English stories have sounds: rain, footsteps, doors, the sea", "The line being read is lit up in the book", "Subtitles no longer lose their words", "Scanned pages are read better, and an AI can read them with your own key (Settings, Integrations)", "A swipe from the edge of the screen goes back and no longer turns the page")
 
-/** Day or night, and the colour of buttons and titles. */
-@Composable
-fun RoomChoices(model: AppModel) {
-    val set = model.memory.settings
-    Choice("Dark theme", "A light wall by day, a black one at night", set.night, false) { model.setNight(it) }
-    Words("Colour of buttons and titles", 17.sp, weight = FontWeight.SemiBold)
-    Colours("By day", DAYS, set.day, set.dayOwn, Color(0xFF2F6BDC), Color(0xFF7EB2FA), { c -> model.settings { it.copy(day = -1, dayOwn = c, night = false, darkPages = false) } }) { i -> model.settings { it.copy(day = i, night = false, darkPages = false) } }
-    Colours("At night", NIGHTS, set.dark, set.darkOwn, Color(0xFFC8752E), Color(0xFFFFC078), { c -> model.settings { it.copy(dark = -1, darkOwn = c, night = true, darkPages = true) } }) { i -> model.settings { it.copy(dark = i, night = true, darkPages = true) } }
-    Dial("Shine on the edges of the glass", set.edges, 0f..2f, { if (it < .02f) "None" else "${(it * 100).toInt()}%" }) { v -> model.settings { it.copy(edges = if (v < .02f) 0f else if (v in .95f..1.05f) 1f else v) } }
-    Choice("Dim lights", "Darker shelves at night, for AMOLED screens", set.dim) { on -> model.settings { if (on) it.copy(dim = true, night = true, darkPages = true) else it.copy(dim = false) } }
-}
-
-/** Colours for the light under the shelves; null is white. */
-private val LIGHTS = listOf("White" to null, "Warm white" to 0xFFFFDDB0, "Cool white" to 0xFFDCE8FF, "Candle" to 0xFFFFB866, "Gold" to 0xFFFFC93C, "Amber" to 0xFFFF8A2B, "Coral" to 0xFFFF7A59, "Red" to 0xFFFF4A3D, "Ruby" to 0xFFE0143C, "Rose" to 0xFFFF5C86, "Pink" to 0xFFFF6FB5, "Magenta" to 0xFFFF4FE0, "Purple" to 0xFFA468FF,
+/** Colours for the light under the shelves; null is that of the buttons. */
+private val LIGHTS = listOf("As the buttons" to null, "White" to 0xFFFFF4E4, "Warm white" to 0xFFFFDDB0, "Cool white" to 0xFFDCE8FF, "Candle" to 0xFFFFB866, "Gold" to 0xFFFFC93C, "Amber" to 0xFFFF8A2B, "Coral" to 0xFFFF7A59, "Red" to 0xFFFF4A3D, "Ruby" to 0xFFE0143C, "Rose" to 0xFFFF5C86, "Pink" to 0xFFFF6FB5, "Magenta" to 0xFFFF4FE0, "Purple" to 0xFFA468FF,
     "Violet" to 0xFF7C4DFF, "Indigo" to 0xFF4B4BFF, "Blue" to 0xFF4C7DFF, "Sky" to 0xFF45B6FF, "Ice" to 0xFF6FD0FF, "Turquoise" to 0xFF2FE0C8, "Mint" to 0xFF8CF5C6, "Green" to 0xFF57E07A, "Lime" to 0xFFB8F23A)
 
 /** Ready-made light: the first colour, the second one, how they go together, and how bright they are. */
 private class Mood(val name: String, val a: Long?, val b: Long?, val blend: Int, val power: Float = 1f)
-private val MOODS = listOf(Mood("Plain white", null, null, 0), Mood("Candlelight", 0xFFFFA24D, 0xFFB03A1E, 1), Mood("Sunset", 0xFFFF6A3D, 0xFF7A35D8, 1, 1.05f), Mood("Neon", 0xFFFF2E7E, 0xFF2F5BFF, 2, 1.05f), Mood("Dusk", 0xFFFF5C9E, 0xFF4036C8, 1), Mood("Northern lights", 0xFF3DF2A0, 0xFF5A3DF0, 1),
+private val MOODS = listOf(Mood("As the buttons", null, null, 0), Mood("Plain white", 0xFFFFF4E4, null, 0), Mood("Candlelight", 0xFFFFA24D, 0xFFB03A1E, 1), Mood("Sunset", 0xFFFF6A3D, 0xFF7A35D8, 1, 1.05f), Mood("Neon", 0xFFFF2E7E, 0xFF2F5BFF, 2, 1.05f), Mood("Dusk", 0xFFFF5C9E, 0xFF4036C8, 1), Mood("Northern lights", 0xFF3DF2A0, 0xFF5A3DF0, 1),
     Mood("Deep sea", 0xFF35D0FF, 0xFF1433B8, 1), Mood("Forest", 0xFFB8E86A, 0xFF0E6E4A, 1), Mood("Cherry blossom", 0xFFFFB0CC, 0xFFC2348E, 1, .9f), Mood("Arcade", 0xFF27E0E6, 0xFFE838D8, 2), Mood("Fireside", 0xFFFF7A1F, 0xFF9C1414, 1), Mood("Moonlight", 0xFFCFE0FF, 0xFF2C4A9E, 1, .7f))
 
 /** The strip of light under every shelf at night, with a piece of shelf to see it on. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShelfLight(model: AppModel) {
-    val set = model.memory.settings; val look = LocalLook.current; val light = LocalLight.current; var own by rememberSaveable { mutableStateOf(set.strip != null && LIGHTS.none { it.second?.toInt() == set.strip }) }
+    val set = model.memory.settings; val look = LocalLook.current; var own by rememberSaveable { mutableStateOf(set.strip != null && LIGHTS.none { it.second?.toInt() == set.strip }) }
     var own2 by rememberSaveable { mutableStateOf(set.second != null && LIGHTS.none { it.second?.toInt() == set.second }) }
     fun pick(c: Int?) = model.settings { it.copy(strip = c, night = true, darkPages = true) }
     fun pick2(c: Int) = model.settings { it.copy(second = c, night = true, darkPages = true) }
-    val p = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }; val blurs = remember { HashMap<Int, android.graphics.BlurMaskFilter>() }; val seen = remember(look) { look.at(1f) }
-    CompositionLocalProvider(LocalLook provides seen) { BoxWithConstraints(Modifier.fillMaxWidth().height(if (seen.turns) 210.dp else 150.dp).clip(RoundedCornerShape(22.dp)).background(Color.Black)) {
-        val w = maxWidth.value; val at = listOf(w * .16f, w * .84f)
-        for (i in 0..if (seen.turns) 1 else 0) CompositionLocalProvider(LocalLook provides seen.shelf(i)) { val y = 34f + i * 90; val here = seen.shelf(i)
-            Brackets(y, at, 1f, false, { 0f }, Modifier.fillMaxSize()); androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * density, 0f); shelf(y, density, here, light.x, p, blurs, w + 28, -70f, if (seen.turns) 73f else 100f); drawContext.canvas.restore() }; Brackets(y, at, 1f, true, { 0f }, Modifier.fillMaxSize()) }
-    } }
+    val p = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }; val seen = remember(look) { look.at(1f) }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(if (seen.turns) 190.dp else 130.dp).clip(RoundedCornerShape(22.dp)).background(seen.wall)) { for (i in 0..if (seen.turns) 1 else 0) thinShelf((26 + i * 84).dp.toPx(), density, seen.shelf(i), p, size.width / density, 0f, if (seen.turns) 80f else 100f) }
     val mood = MOODS.firstOrNull { it.a?.toInt() == set.strip && it.blend == set.blend && (it.blend == 0 || it.b?.toInt() == set.second) }
     Words("Moods", 17.sp, weight = FontWeight.SemiBold)
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (m in MOODS) Lamps(m.name, Color(m.a ?: 0xFFF4F5F8), m.b?.let { Color(it) }, m.blend == 2, m === mood) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (m in MOODS) Lamps(m.name, m.a?.let { Color(it) } ?: look.accent.button, m.b?.let { Color(it) }, m.blend == 2, m === mood) {
         own = false; own2 = false; model.settings { it.copy(strip = m.a?.toInt(), second = m.b?.toInt() ?: it.second, blend = m.blend, power = m.power, night = true, darkPages = true) } } }
     val name = if (own) "Your own" else LIGHTS.firstOrNull { it.second?.toInt() == set.strip }?.first ?: mood?.name ?: "Your own"; Words("Colour: $name", 17.sp, weight = FontWeight.SemiBold)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-        for ((n, c) in LIGHTS) { val on = !own && c?.toInt() == set.strip; Bulb("$n light", c?.let { Color(it) } ?: Color(0xFFF4F5F8), on) { own = false; pick(c?.toInt()) } }
+        for ((n, c) in LIGHTS) { val on = !own && c?.toInt() == set.strip; Bulb(if (c == null) n else "$n light", c?.let { Color(it) } ?: look.accent.button, on) { own = false; pick(c?.toInt()) } }
         Bulb("A colour of your own", null, own) { own = true; if (set.strip == null) pick(0xFFA468FF.toInt()) }
     }
     if (own) Mixer(set.strip ?: -1, light = false) { pick(it) }
@@ -169,76 +133,174 @@ private fun Bulb(name: String, c: Color?, on: Boolean, onTap: () -> Unit) {
     }
 }
 
+/** One thing that can be set. [words] is what else it is found by; [card] means that it stands in a panel of its own. */
+private class Knob(val name: String, val words: String = "", val card: Boolean = false, val body: @Composable () -> Unit)
+private class Wing(val name: String, val icon: String, val spots: List<Knob>)
+
+/** A line whose choices, or anything else, open below it. */
+@Composable
+internal fun Opens(name: String, note: String, value: String, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(name) { mutableStateOf(false) }; val look = LocalLook.current
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Words(name, 16.sp, weight = FontWeight.SemiBold); if (note.isNotEmpty()) Words(note, 14.sp, color = look.soft) }
+            Row(Modifier.widthIn(max = 230.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(if (open) look.chipOn else look.chip).tap("$name: $value") { open = !open }.padding(start = 17.dp, end = 13.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { Words(value, 15.sp, Modifier.weight(1f, false), weight = FontWeight.SemiBold, lines = 1); Icon(if (open) Icons.unfold else Icons.ahead, size = 15.dp, width = 2.2f) }
+        }
+        if (open) { content(); Spacer(Modifier.height(4.dp)) }
+    }
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Turns(name: String, note: String, options: List<String>, chosen: Int, onPick: (Int) -> Unit) = Opens(name, note, options.getOrElse(chosen) { options[0] }) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { options.forEachIndexed { i, n -> Flat(n, main = i == chosen, pad = 18.dp) { onPick(i) } } }
+}
+
+/** A round drop of one plain colour. */
+@Composable
+internal fun Dot(name: String, c: Color?, on: Boolean, size: Dp = 48.dp, onTap: () -> Unit) {
+    val look = LocalLook.current; val j = rememberJelly()
+    androidx.compose.foundation.Canvas(Modifier.size(size).jelly(j, .12f).tap(name, onTap).semantics { selected = on }) {
+        val r = this.size.minDimension / 2 - 5.dp.toPx(); if (c != null) drawCircle(c, r) else drawCircle(androidx.compose.ui.graphics.Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, .7f, .95f) }, center), r)
+        if (c != null) drawCircle(Color.Black.copy(alpha = .10f), r - .5.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        if (on) drawCircle(look.text, r + 3.8.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.4.dp.toPx()))
+    }
+}
+
+/** Day or night, and the colour of buttons and titles. */
+@Composable
+fun RoomChoices(model: AppModel) { Theme(model); Colour(model) }
+
+@Composable
+private fun Theme(model: AppModel) {
+    val set = model.memory.settings; val names = listOf("Day", "Night", "Follow the sun"); val now = if (set.sun) 2 else if (set.night) 1 else 0; fun pick(i: Int) { model.settings { it.copy(sun = i == 2) }; if (i < 2) model.setNight(i == 1) else model.sun() }
+    BoxWithConstraints(Modifier.fillMaxWidth()) { if (maxWidth > 560.dp) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Column { Words("Theme", 16.sp, weight = FontWeight.SemiBold); if (set.sun) Words("Night from 7 in the evening to 7 in the morning", 14.sp, color = LocalLook.current.soft) }; Segments(names, now, Modifier.width(330.dp), onPick = ::pick) }
+        else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Words("Theme", 16.sp, weight = FontWeight.SemiBold); Segments(names.take(2) + "By the clock", now, Modifier.fillMaxWidth(), onPick = ::pick); if (set.sun) Words("Night from 7 in the evening to 7 in the morning", 14.sp, color = LocalLook.current.soft) } }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Colour(model: AppModel) {
+    val set = model.memory.settings; val own = set.accent < 0; val look = LocalLook.current
+    val dots: @Composable () -> Unit = { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ACCENTS.forEachIndexed { i, a -> Dot(a.name, a.button, i == set.accent) { model.settings { it.copy(accent = i) } } }; Dot("A colour of your own", null, own) { model.settings { it.copy(accent = -1, dayOwn = it.dayOwn ?: look.button.toArgb(), darkOwn = it.darkOwn ?: it.dayOwn ?: look.button.toArgb()) } } } }
+    val name = if (own) "Your own" else ACCENTS.getOrElse(set.accent) { ACCENTS[0] }.name
+    BoxWithConstraints(Modifier.fillMaxWidth()) { if (maxWidth > 640.dp) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Words("Colour", 16.sp, weight = FontWeight.SemiBold); Words("$name, by day and at night", 14.sp, color = look.soft) }; dots() }
+        else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Words("Colour", 16.sp, weight = FontWeight.SemiBold); Words(name, 16.sp, color = look.soft) }; dots() } }
+    if (own) Mixer(set.dayOwn ?: -1, light = false) { c -> model.settings { it.copy(accent = -1, dayOwn = c, darkOwn = c) } }
+}
+
+@Composable
+private fun wings(model: AppModel, lang: String, onLang: (String) -> Unit, save: () -> Unit, load: () -> Unit, folder: () -> Unit, back: (LocalDate) -> Unit, credits: () -> Unit): List<Wing> {
+    val set = model.memory.settings; fun s(f: (Settings) -> Settings) { model.settings(f) }; val tell = narratorSettings(model, lang, onLang); val net = integrationSettings(model); val help = helpSettings(model)
+    val light = set.strip.let { c -> if (set.power < .02f) "Off" else MOODS.firstOrNull { m -> m.a?.toInt() == c && m.blend == set.blend && (m.blend == 0 || m.b?.toInt() == set.second) }?.name ?: LIGHTS.firstOrNull { it.second?.toInt() == c }?.first ?: "Your own" }
+    return listOf(
+        Wing("Appearance", Icons.brush, listOf(
+            Knob("Theme", "day night dark light sun") { Theme(model) }, Knob("Colour", "buttons titles rose orange gold green teal blue violet grey") { Colour(model) },
+            Knob("Simple glass", "liquid shine") { Choice("Simple glass", "No bending and shining on the menu, the switches and pop-ups", set.plain) { on -> s { it.copy(plain = on) } } },
+            Knob("Plants and objects", "ornaments decorations figurines lamps") { Turns("Plants and objects", "What stands on your shelves by itself. “None” also hides what you put there", listOf("Some", "Many", "None"), set.plants) { i -> s { it.copy(plants = i) } } },
+            Knob("Shelf light at night", "glow strip lamp mood brightness") { Opens("Shelf light at night", "Colour under the shelves", light) { ShelfLight(model) } },
+            Knob("Extra dark at night", "amoled black dim") { Choice("Extra dark at night", "For AMOLED screens", set.dim) { on -> s { it.copy(dim = on) } } },
+            Knob("Ornaments", "move carry put back", true) { Card("On your shelves") { Words("Hold a book or an ornament to change it. Hold it and move your finger to carry it along its shelf, to another shelf, or onto a section’s name. Tap a lamp or a candle to light it.", 16.sp); if (model.memory.things.isNotEmpty()) Flat("Put the ornaments back as they were") { model.resetThings() } } })),
+        Wing("Library", Icons.library, listOf(
+            Knob("Show books as", "covers spines backs") { Turns("Show books as", "On the library shelves", listOf("Covers", "Spines"), if (set.spines) 1 else 0) { i -> s { it.copy(spines = i == 1) } } },
+            Knob("Sort books by", "order title author date") { Turns("Sort books by", "", SORTS, set.sortBy) { i -> s { it.copy(sortBy = i) } } },
+            Knob("Keep finished books apart", "hide done read") { Choice("Keep finished books apart", "They move to a choice of their own, “Finished”", set.hideDone) { on -> s { it.copy(hideDone = on) } } },
+            Knob("Open my last book", "resume start") { Choice("Open my last book", "Start the app on the page you left", set.resume) { on -> s { it.copy(resume = on) } } },
+            Knob("Sections", "sort shelves automatic category genre", true) { Card("Sections") { SortSettings(model) } }, Knob("Book details and covers", "internet metadata titles tidy names", true) { Card("Book details and covers") { LookUpSettings(model) } })),
+        Wing("Reading", Icons.read, listOf(
+            Knob("Dark pages", "night paper") { Choice("Dark pages", "Light words on dark paper", set.darkPages) { on -> s { it.copy(darkPages = on) } } },
+            Knob("Text size", "letters bigger font") { Slide("Text size", app.bookworm.reader.size(set), 12f..48f, 36, { "${it.toInt()}" }) { v -> s { it.copy(points = v.toInt()) } } },
+            Knob("Arabic, Urdu and Persian letters", "nastaliq naskh font") { Turns("Arabic, Urdu and Persian letters", "", Hands.NAMES, set.hand) { i -> s { it.copy(hand = i) } } },
+            Knob("Volume buttons turn pages", "keys") { Choice("Volume buttons turn pages", "While a book is open and nothing is read aloud", set.keys) { on -> s { it.copy(keys = on) } } },
+            Knob("Keep the screen on", "awake sleep") { Choice("Keep the screen on", "While a book is open", set.awake) { on -> s { it.copy(awake = on) } } },
+            Knob("Paper sound", "page rustle") { Choice("Paper sound", "A rustle when a page turns", set.sound) { on -> s { it.copy(sound = on) } } },
+            Knob("Warmer light after sunset", "yellow evening") { Choice("Warmer after sunset", "Pages get a warmer light from 7 in the evening to 7 in the morning", set.sunset) { on -> s { it.copy(sunset = on) } } },
+            Knob("History", "highlights words notes", true) { Card("Your reading") { ThisWeek(model); Flat("History", icon = Icons.clock) { model.place = app.bookworm.Place.History } } },
+            Knob("Dictionary", "meaning word look up", true) { Card("Dictionary") { Words("Hold any word in a book to see its meaning. It works without the internet.", 16.sp) } })),
+        Wing("Listening", Icons.ears, tell.zip(TOLD).filter { it.second.first != "Comics" }.map { (c, n) -> Knob(n.first, n.second, true, c) }),
+        Wing("Comics", Icons.covers, listOf(
+            Knob("Show comics as", "pages panels long strip") { Turns("Show comics as", "", listOf("Pages", "Panels", "Long strip"), set.comic) { i -> s { it.copy(comic = i) } } },
+            Knob("Cut off white edges", "margins trim") { Choice("Cut off white edges", "", set.trim) { on -> s { it.copy(trim = on) } } }) + tell.zip(TOLD).filter { it.second.first == "Comics" }.map { (c, n) -> Knob("Comics read aloud", n.second, true, c) }),
+        Wing("Goals", Icons.target, listOf(
+            Knob("Daily goal", "minutes") { Turns("Daily goal", "How long you would like to read and listen each day", GOALS.map { if (it == 0) "Your next award" else "$it minutes" }, GOALS.indexOf(set.goal).coerceAtLeast(0)) { i -> s { it.copy(goal = GOALS[i]) } } },
+            Knob("Show today in the library", "card") { Choice("Show today in the library", "The card beside your books", set.today) { on -> s { it.copy(today = on) } } },
+            Knob("Quiet awards", "messages pop-up") { Choice("Quiet awards", "No messages about awards while you read", set.quiet) { on -> s { it.copy(quiet = on) } } })),
+        Wing("Accessibility", Icons.person, listOf(
+            Knob("Size of menus", "text bigger large") { Turns("Size of menus", "All words outside your books", listOf("Normal", "Large", "Largest"), set.menus) { i -> s { it.copy(menus = i) } } },
+            Knob("Stronger contrast", "darker text") { Choice("Stronger contrast", "Small print as dark as the rest, and firmer lines", set.contrast) { on -> s { it.copy(contrast = on) } } },
+            Knob("Less movement", "animation calm still") { Choice("Less movement", "Nothing wobbles, and light stays still when you tilt the device", set.calm) { on -> s { it.copy(calm = on) } } })),
+        Wing("Integrations", Icons.look, net.zip(listOf("AI for scanned pages" to "key gemini openai claude ocr", "Voice on your computer" to "qwen server tts", "What is sent" to "privacy")).map { (c, n) -> Knob(n.first, n.second, true, c) }),
+        Wing("Privacy", Icons.lock, listOf(
+            Knob("Hide Bookworm in recent apps", "covers screenshots secret") { Choice("Hide Bookworm in recent apps", "No picture of your books is shown there. Screenshots are off too", set.hidden) { on -> s { it.copy(hidden = on) } } }) + help.take(help.size - 2).map { Knob("Help improve Bookworm", "share data problems", true, it) }),
+        Wing("Backup", Icons.cloud, listOf(Knob("Backup", "save restore folder copy day", true) { BackupCard(model, save, load, folder, back) })),
+        Wing("About and help", Icons.info, help.takeLast(2).zip(listOf("Report a problem" to "bug github error", "App log" to "errors")).map { (c, n) -> Knob(n.first, n.second, true, c) } + listOf(
+            Knob("What is new", "version update", true) { UpdateCard() }, Knob("Credits", "licence voices music fonts", true) { Card("Credits") { Words("Where the voices, music, words and letters come from.", 16.sp); Flat("Show the credits") { credits() } } })),
+    )
+}
+internal val SORTS = listOf("As I place them", "Last read", "Title", "Author", "Date added")
+private val GOALS = listOf(0, 10, 15, 20, 30, 45, 60, 75, 90, 120)
+/** The narrator's cards, in their order, and what else they are found by. */
+private val TOLD = listOf("Voices" to "narrator download language", "How it reads" to "speed pace volume poems follow line", "Comics" to "manga balloons", "What it leaves out" to "skip headers", "Subtitles" to "captions words", "Music behind the voice" to "background", "Sounds of the story" to "effects rain", "More music" to "albums download", "Letters for scanned pages" to "ocr pdf")
+
+@Composable
+private fun BackupCard(model: AppModel, save: () -> Unit, load: () -> Unit, folder: () -> Unit, back: (LocalDate) -> Unit) = Card("Backup") {
+    val set = model.memory.settings
+    Words("Your place in every book, highlights, bookmarks, history, awards and covers are saved on this device as you go. A backup file also holds the books themselves.", 16.sp)
+    MainButton(if (model.working) "Working…" else "Save a backup file", Modifier.fillMaxWidth(), Icons.file) { if (!model.working) save() }
+    PillButton("Restore from a file", Modifier.fillMaxWidth(), main = false) { if (!model.working) load() }
+    Choice("Back up every day", "Kept inside the app, the last 7 days you read", set.daily) { on -> model.settings { it.copy(daily = on) } }
+    if (set.daily) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        val tree = set.folder?.let { android.net.Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifEmpty { "Chosen folder" } }
+        Column(Modifier.weight(1f)) { Words(if (tree == null) "Also keep a copy in a folder" else "Copies go to “$tree”", 16.sp, weight = FontWeight.SemiBold); Words("That copy stays if the app is removed", 14.sp, color = LocalLook.current.soft) }
+        if (tree == null) Flat("Choose") { folder() } else Flat("Stop") { model.useFolder(null) }
+    }
+    if (model.backups.isNotEmpty()) { Words("Go back to a day", 16.sp, Modifier.padding(top = 6.dp), weight = FontWeight.SemiBold); model.backups.forEach { d -> Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words(name(d), 16.sp); Flat("Restore") { back(d) } } } }
+}
+
+@Composable
+private fun UpdateCard() = Card("What is new") {
+    val here = androidx.compose.ui.platform.LocalContext.current; val version = remember { try { here.packageManager.getPackageInfo(here.packageName, 0).versionName } catch (_: Exception) { null } ?: "" }; var all by remember { mutableStateOf(false) }
+    Words("This is Bookworm $version", 16.sp, weight = FontWeight.SemiBold); Words("To update, open the newer app file over this one. Your books, places and voices stay.", 16.sp)
+    (if (all) NEWS else NEWS.take(9)).forEach { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Words("•", 16.sp); Words(it, 16.sp) } }; if (!all) Flat("What came before") { all = true }
+}
+
 @Composable
 fun SettingsScreen(model: AppModel, wide: Boolean, top: Dp, bottom: Dp, room: Backdrop) {
-    val page = rememberBackdrop(room); val set = model.memory.settings; var back by remember { mutableStateOf<LocalDate?>(null) }; var file by remember { mutableStateOf<android.net.Uri?>(null) }; var credits by remember { mutableStateOf(false) }; var lang by rememberSaveable { mutableStateOf(model.narrator.lang) }
+    val page = rememberBackdrop(room); var back by remember { mutableStateOf<LocalDate?>(null) }; var file by remember { mutableStateOf<android.net.Uri?>(null) }; var credits by remember { mutableStateOf(false) }; var lang by rememberSaveable { mutableStateOf(model.narrator.lang) }; var ask by rememberSaveable { mutableStateOf("") }; val look = LocalLook.current
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(model::backUpTo) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file = it }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(model::useFolder) }
-    LaunchedEffect(back, file, credits) { model.asking = back != null || file != null || credits }; DisposableEffect(Unit) { onDispose { model.asking = false } }
-    Box(Modifier.fillMaxSize()) {
-        val pages = listOf<Triple<String, String, List<@Composable () -> Unit>>>(
-            Triple("Appearance", Icons.brush, listOf(
-                { Card("Look") { RoomChoices(model) } },
-                { Card("Light under the shelves, at night") { ShelfLight(model) } },
-                { Card("Shelves") { Words("Hold a book or an ornament to change it. Hold it and move your finger to carry it: along its shelf, to another shelf, or to the side of the screen for the next shelves. Tap a lamp or a candle to light it.", 16.sp); if (model.memory.things.isNotEmpty()) Flat("Put the ornaments back as they were") { model.resetThings() } } })),
-            Triple("Reading", Icons.read, listOf(
-                { Card("Your reading") { ThisWeek(model); Flat("History", icon = Icons.clock) { model.place = app.bookworm.Place.History } } },
-                {
-                    Card("Pages") {
-                        Choice("Dark pages", "Light words on dark paper", set.darkPages) { on -> model.settings { it.copy(darkPages = on) } }
-                        Words("Text size", 17.sp, weight = FontWeight.SemiBold); Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { listOf("Small", "Medium", "Large", "Largest").forEachIndexed { i, n -> Flat(n, Modifier.weight(1f), pad = 2.dp, main = set.textSize == i, radius = 24.dp) { model.settings { it.copy(textSize = i) } } } }
-                        Words("Arabic, Urdu and Persian letters", 17.sp, weight = FontWeight.SemiBold); Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Hands.NAMES.forEachIndexed { i, n -> Flat(n, Modifier.weight(1f), pad = 2.dp, main = set.hand == i, radius = 24.dp) { model.settings { it.copy(hand = i) } } } }
-                        Choice("Keep the screen on", "While a book is open", set.awake) { on -> model.settings { it.copy(awake = on) } }
-                        Choice("Open my last book", "Start the app on the page you left", set.resume) { on -> model.settings { it.copy(resume = on) } }
-                    }
-                },
-                { Card("Sections") { SortSettings(model) } },
-                { Card("Book details and covers") { LookUpSettings(model) } },
-                { Card("Dictionary") { Words("Hold any word in a book to see its meaning. It works without the internet.", 16.sp) } })),
-            Triple("Narrator", Icons.speak, narratorSettings(model, lang) { lang = it }),
-            Triple("Integrations", Icons.look, integrationSettings(model)),
-            Triple("Backup and update", Icons.file, listOf(
-                {
-                    Card("Backup") {
-                        Words("Your place in every book, highlights, bookmarks, history, awards and covers are saved on this device as you go. A backup file also holds the books themselves.", 16.sp)
-                        MainButton(if (model.working) "Working…" else "Save a backup file", Modifier.fillMaxWidth(), Icons.file) { if (!model.working) save.launch("Bookworm backup ${LocalDate.now()}.zip") }
-                        Flat("Restore from a file", Modifier.fillMaxWidth().height(54.dp), radius = 27.dp) { if (!model.working) load.launch(arrayOf("application/zip", "application/octet-stream")) }
-                        Choice("Back up every day", "Kept inside the app, the last 7 days you read", set.daily) { on -> model.settings { it.copy(daily = on) } }
-                        if (set.daily) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                            val tree = set.folder?.let { android.net.Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifEmpty { "Chosen folder" } }
-                            Column(Modifier.weight(1f)) { Words(if (tree == null) "Also keep a copy in a folder" else "Copies go to “$tree”", 17.sp, weight = FontWeight.SemiBold); Words("That copy stays if the app is removed", 15.sp, color = LocalLook.current.soft) }
-                            if (tree == null) Flat("Choose") { folder.launch(null) } else Flat("Stop") { model.useFolder(null) }
-                        }
-                        if (model.backups.isNotEmpty()) { Words("Go back to a day", 17.sp, Modifier.padding(top = 6.dp), weight = FontWeight.SemiBold); model.backups.forEach { d -> Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words(name(d), 16.sp); Flat("Restore") { back = d } } } }
-                    }
-                },
-                {
-                    Card("Update") {
-                        val here = androidx.compose.ui.platform.LocalContext.current; val version = remember { try { here.packageManager.getPackageInfo(here.packageName, 0).versionName } catch (_: Exception) { null } ?: "" }
-                        Words("This is Bookworm $version", 17.sp, weight = FontWeight.SemiBold); Words("To update, open the newer app file over this one. Your books, places and voices stay.", 16.sp)
-                        Words("New in this version", 17.sp, Modifier.padding(top = 6.dp), weight = FontWeight.SemiBold); NEWS.forEach { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Words("•", 16.sp); Words(it, 16.sp) } }
-                    }
-                })),
-            Triple("About", Icons.info, listOf({ Card("Credits") { Words("Where the voices, music, words and letters come from.", 16.sp); Flat("Show the credits") { credits = true } } })),
-            Triple("Help", Icons.captions, helpSettings(model)),
-        )
-        val at = model.settingsTab.coerceIn(pages.indices); fun turn(i: Int) { model.settingsTab = i; model.narrator.hushTune() }
-        DisposableEffect(Unit) { onDispose { model.narrator.hushTune() } }
-        Screen("Settings", wide, top, null, page, 1080.dp) {
-            val body: @Composable (Modifier) -> Unit = { m ->
-                val state = rememberSaveable(at, saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
-                LazyColumn(m.fillMaxSize(), state, contentPadding = PaddingValues(18.dp, 4.dp, 18.dp, bottom + 28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) { pages[at].third.forEachIndexed { i, c -> item("$at-$i") { c() } } }
+    LaunchedEffect(back, file, credits) { model.asking = back != null || file != null || credits }; DisposableEffect(Unit) { onDispose { model.asking = false; model.narrator.hushTune() } }
+    val all = wings(model, lang, { lang = it }, { save.launch("Bookworm backup ${LocalDate.now()}.zip") }, { load.launch(arrayOf("application/zip", "application/octet-stream")) }, { folder.launch(null) }, { back = it }) { credits = true }
+    val q = ask.trim(); val at = if (wide) model.settingsTab.coerceIn(all.indices) else model.settingsTab.coerceAtMost(all.lastIndex); fun turn(i: Int) { ask = ""; model.settingsTab = i; model.narrator.hushTune() }
+    androidx.activity.compose.BackHandler(!wide && at >= 0 && model.reading == null) { turn(-1) }
+    val found = if (q.isEmpty()) emptyList() else all.flatMap { w -> w.spots.filter { s -> q.lowercase().split(' ').all { t -> t in "${s.name} ${s.words} ${w.name}".lowercase() } }.map { w to it } }
+    val search: @Composable () -> Unit = { SearchBox("Search settings", ask) { ask = it } }
+    // what is set here, line by line in one panel, and whatever needs more room in panels of its own below
+    val body: @Composable (Modifier) -> Unit = { m ->
+        val state = rememberSaveable(at, q.isEmpty(), saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }; val side = if (wide) 30.dp else 20.dp
+        LazyColumn(m.fillMaxSize(), state, contentPadding = if (wide) PaddingValues(14.dp, 4.dp, 32.dp, bottom + 28.dp) else PaddingValues(20.dp, 4.dp, 20.dp, bottom + 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            @Composable fun rows(title: String?, l: List<@Composable () -> Unit>) = Column(Modifier.fillMaxWidth().sheet(30.dp).padding(horizontal = side, vertical = 14.dp)) {
+                if (title != null) Part(title, Modifier.padding(top = 8.dp, bottom = 4.dp)); l.forEachIndexed { i, c -> if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(look.line)); Box(Modifier.padding(vertical = 8.dp)) { Column { c() } } }
             }
-            if (wide) Row(Modifier.fillMaxSize()) {
-                Column(Modifier.padding(start = 18.dp, top = 4.dp).width(250.dp).sheet(32.dp).padding(10.dp), Arrangement.spacedBy(4.dp)) {
-                    pages.forEachIndexed { i, (n, icon, _) ->
-                        val look = LocalLook.current; val j = rememberJelly()
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).jelly(j, .08f).clip(RoundedCornerShape(24.dp)).background(if (i == at) look.bar1.copy(alpha = if (look.isNight) .30f else .18f) else Color.Transparent).tap(n) { turn(i) }.semantics { selected = i == at }.padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Icon(icon, color = if (i == at) look.bar1 else look.text, size = 23.dp); Words(n, 17.sp, weight = FontWeight.SemiBold) }
-                    }
+            if (q.isNotEmpty()) item("found") { if (found.isEmpty()) Words("Nothing here is called “$q”.", 16.sp, Modifier.padding(8.dp)) else rows(if (wide) "Results" else null, found.map { (w, s) -> if (s.card) ({ Leads(w.icon, s.name, w.name, Modifier.padding(horizontal = 0.dp)) { turn(all.indexOf(w)) } }) else s.body }) }
+            else if (at >= 0) { val w = all[at]; val lines = w.spots.filter { !it.card }; if (lines.isNotEmpty()) item("$at-lines") { rows(if (wide) w.name else null, lines.map { it.body }) }; w.spots.filter { it.card }.forEachIndexed { i, s -> item("$at-$i") { s.body() } } }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().backdrop(page)) {
+            if (wide) Row(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.padding(start = 32.dp, top = 4.dp, end = 14.dp).width(288.dp), Arrangement.spacedBy(12.dp)) {
+                    search()
+                    LazyColumn(Modifier.sheet(28.dp), contentPadding = PaddingValues(10.dp)) { itemsIndexed(all) { i, w -> val on = i == at && q.isEmpty(); val j = rememberJelly()
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).jelly(j, .04f).clip(RoundedCornerShape(20.dp)).background(if (on) look.chipOn else Color.Transparent).tap(w.name) { turn(i) }.semantics { selected = on }.padding(horizontal = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Icon(w.icon, size = 20.dp, width = 2f); Words(w.name, 16.sp, weight = if (on) FontWeight.Bold else FontWeight.SemiBold) } } }
                 }
                 body(Modifier.weight(1f))
-            } else { Chips(pages.map { it.first }, at, Modifier.padding(bottom = 6.dp), padding = 18.dp) { turn(it) }; body(Modifier) }
+            } else Column(Modifier.fillMaxSize().padding(top = top)) {
+                Row(Modifier.fillMaxWidth().padding(20.dp, 14.dp, 20.dp, 10.dp).heightIn(min = 50.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { if (at >= 0) RoundButton(Icons.back, "Back") { turn(-1) }; Heading(if (at >= 0) all[at].name else "Settings", if (at >= 0) 25.sp else 31.sp, Modifier.weight(1f), lines = 1); SunMoon(model) }
+                if (at < 0) { Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp)) { search() }
+                    if (q.isEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp, 2.dp, 20.dp, bottom + 28.dp)) { item { Column(Modifier.fillMaxWidth().sheet(30.dp).padding(8.dp)) { all.forEachIndexed { i, w -> Leads(w.icon, w.name) { turn(i) } } } } } else body(Modifier) }
+                else body(Modifier)
+            }
         }
         Ask(back != null || file != null, "Go back to this backup?", "Your places, highlights and history will become what they were then. Books added since stay in the app's storage but leave your shelves.", "Restore", page, onNo = { back = null; file = null }) { val d = back; val f = file; back = null; file = null; if (f != null) model.restore(f) else if (d != null) model.restore(d) }
         CompositionLocalProvider(LocalBackdrop provides page) {

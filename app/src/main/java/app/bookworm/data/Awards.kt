@@ -14,6 +14,12 @@ class Awards(val sets: List<String>, val all: List<Award>) {
         val best = IntArray(20); val read = m.days.filterValues { it.seconds >= 60 }
         val done = books.filter { it.id in m.finished }
         best[0] = (m.days.values.maxOfOrNull { it.seconds } ?: 0) / 60
+        val ears = m.days.filterValues { it.heard >= 60 }
+        best[1] = (m.days.values.maxOfOrNull { it.heard } ?: 0) / 60
+        best[3] = (m.days.values.sumOf { it.heard.toLong() } / 3600).toInt()
+        best[5] = longestRun(ears.keys)
+        best[7] = ears.size
+        best[9] = done.count { it.id in m.heard }
         best[2] = (m.days.values.sumOf { it.seconds.toLong() } / 3600).toInt()
         best[4] = longestRun(read.keys)
         best[6] = read.size

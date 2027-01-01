@@ -9,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,11 +55,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 
 // All lengths on a shelf are in shelf units; a tall book is about 165 of them.
 private const val TALL = 188f  // room for the tallest book
-private const val FOOT = 50f   // the glass and its brackets, below the books
-private const val SIDE = 24f
+private const val SIDE = 10f
 private const val FLAT = .78f   // a book lying in a pile is drawn a little smaller, so that a pile holds more
-private const val LINE = 6      // the air above the tallest book, in dp
-private const val ARMS = 300f
 private const val SLOW = 900
 private const val COVERED = 1560L // after this long an opened book hides the shelves
 private const val SINK = 3.2f // the foot of an ornament is round: its front edge stands a little way in from the edge of the glass
@@ -71,7 +70,8 @@ sealed class Stands(val key: String, val w: Float, val h: Float, val count: Int 
     class Pile(val books: List<Volume>) : Stands("p" + books.first().key, books.maxOf { it.h } * FLAT + 6, books.fold(0f) { h, b -> h + b.w * FLAT }, books.size) {
         val left = books.map { (it.book.id.hashCode() and 63) / 63f * 6 }; val foot = books.runningFold(0f) { h, b -> h + b.w * FLAT }
     }
-    class Opened(val book: Book, w: Float, h: Float) : Stands("c" + book.id, w, h)
+    /** A book with its cover to the room, [cw] wide: one that is being read ([reading]), with how far it has got under it, or any other. */
+    class Opened(val book: Book, w: Float, h: Float, val cw: Float, val reading: Boolean) : Stands("c" + book.id, w, h)
     class Prize(val award: Award, val got: Boolean) : Stands("a${award.n}", 116f, 134f)
     /** Room for a book that hangs above the shelf. */
     class Slot(w: Float, h: Float) : Stands("slot", w, h)
@@ -156,12 +156,14 @@ fun piled(books: List<Stands.Volume>, room: Float, likes: Boolean): List<Stands>
 
 /** What stands on a shelf before any ornament does. */
 fun standing(model: AppModel, s: Section, view: Float): List<Stands> = when {
-    s.key == "Continue" -> s.books.map(::opened)
-    s.key == "Awards" -> model.memory.earned.keys.map { model.awards.all[it] }.sortedWith(compareByDescending { it.goal }).distinctBy { it.set }.take(12).map { Stands.Prize(it, true) }.ifEmpty { listOf(0, 400, 200, 500, 300, 850).map { Stands.Prize(model.awards.all[it], false) } }
-    s.books.isNotEmpty() -> piled(s.books.map { Stands.Volume(it, thick(it), tall(it)) }, view - SIDE * 2, s.key.hashCode() and 1 == 0)
-    s.key == "Mine" -> if (model.books.isNotEmpty()) emptyList() else listOf(Stands.Start("Your books will stand here. Bring in the first ones with “Add books”.", (view - SIDE * 2).coerceAtMost(560f)))
-    else -> emptyList()
+    s.key == "Continue" -> s.books.map { opened(it, s.note.toFloatOrNull() ?: 0f) }
+    s.key == "Awards" -> { val n = ((view - if (view > 900) 330f else 20f) / 130).toInt().coerceIn(2, 12); model.memory.earned.keys.map { model.awards.all[it] }.sortedWith(compareByDescending { it.goal }).distinctBy { it.set }.take(n).map { Stands.Prize(it, true) }.ifEmpty { listOf(0, 400, 200, 500, 300, 850).take(n).map { Stands.Prize(model.awards.all[it], false) } } }
+    s.books.isEmpty() -> if (model.books.isNotEmpty()) emptyList() else listOf(Stands.Start("Your books will stand here. Bring in the first ones with “Add books”.", (view - SIDE * 2).coerceAtMost(560f)))
+    s.covers -> s.books.map { faced(it) }
+    else -> piled(s.books.map { Stands.Volume(it, thick(it), tall(it)) }, view - SIDE * 2, s.books.size >= 9)
 }
+/** How much of a shelf a book needs. */
+fun takes(b: Book, covers: Boolean) = if (covers) faced(b).w + 14 else (thick(b) + 1) * .88f
 
 /**
  * The library: glass shelves on a wall that stays where it is, as many as the screen has room for, up to four. Nothing goes up or
@@ -179,82 +181,108 @@ class Along(from: Float) {
 
 @Composable
 fun Library(model: AppModel, wide: Boolean, low: Boolean, width: Dp, height: Dp, top: Dp, bottom: Dp) {
-    val scope = rememberCoroutineScope(); val sections = model.sections; val dens = LocalDensity.current
-    val head = if (wide) top + (if (low) 4.dp else 22.dp) + 56.dp else top + 6.dp + 110.dp
-    val room = height - head - bottom - 14.dp; val rows = (room / 92.dp).toInt().coerceIn(1, 4); val rowH = room / rows; val S = ((rowH.value - LINE) / (TALL + FOOT)).coerceIn(.2f, 1.7f); val view = width.value / S
-    val shelves = remember(sections.map { Triple(it.key, it.name, it.books) }, model.memory.things, model.memory.order, rows, view) { model.shelve(rows, view) }
-    val u = S * dens.density; val got = model.memory.earned
-    // each section begins where the one before it on the same shelf ends
-    val long = remember(shelves, view, got) { shelves.map { maxOf(view, Lineup.fit(standing(model, it, view), it.things, view).end + SIDE) } }
-    val starts = remember(long, rows) { FloatArray(long.size).also { x -> for (i in rows until long.size) x[i] = x[i - rows] + long[i - rows] } }
-    val wall = remember { Along(model.along * u) }; val end = ((long.indices.maxOfOrNull { starts[it] + long[it] } ?: view) - view) * u; Steady(wall.state)
-    SideEffect { wall.end = end; if (wall.at > end) wall.at = end }; LaunchedEffect(u) { snapshotFlow { wall.at }.collect { model.along = it / u } }
-    fun shelfOf(section: Int) = shelves.indexOfFirst { it.key == sections[section].key }.coerceAtLeast(0)
-    // the section last asked for stays marked while it is on the screen; otherwise the first one there
+    val scope = rememberCoroutineScope(); val dens = LocalDensity.current; val set = model.memory.settings; val side = if (wide) 32.dp else 20.dp; val room = width - side * 2
+    val first = (if (low) 118f else if (wide) 160f else 148f) / FACE; val S = (if (low) 104f else if (wide) 142f else if (set.spines) 134f else 108f) / FACE; val view = room.value / S
+    val choices = model.choices; val key = model.choice.takeIf { k -> choices.any { it.first == k } } ?: "All"; val covers = !set.spines
+    val rows = remember(model.memory, model.books.size, key, view, covers) { model.shelve(key, view, covers) { takes(it, covers) } }; val most = if (wide) 3 else 5; val some = if (model.full || rows.size <= most + 1) rows else rows.take(most)
+    val recent = remember(model.memory, model.books.size) { model.sections.find { it.key == "Continue" } }; val prizes = remember(model.memory, view) { model.sections.first { it.key == "Awards" } }
+    val list = rememberLazyListState(model.down.first, model.down.second); LaunchedEffect(list) { snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { model.down = it } }; Steady(list)
+    // ---- the books being read, which slide sideways ----
+    val u1 = first * dens.density; val cell = if (wide) 140f else 118f; val open = remember(recent) { recent?.let { Section(it.key, it.name, "${cell / first}", it.books, it.things.takeIf { model.memory.things.containsKey("Continue") }.orEmpty()) } }
+    val card = set.today && (recent != null || model.memory.days.isNotEmpty()); val beside = card && wide && recent != null && room > 760.dp; val w1 = if (beside) room - 252.dp else if (wide) room else width; val lead = if (wide) 0f else 12f / first; val view1 = w1.value / first
+    val long = remember(open, view1) { open?.let { maxOf(view1 - lead * 2, Lineup.fit(standing(model, it, view1), it.things, view1).end + SIDE) } ?: 0f }
+    val wall = remember { Along(model.along * u1) }; val end = (long + lead * 2 - view1) * u1; Steady(wall.state); SideEffect { wall.end = end; if (wall.at > end) wall.at = maxOf(end, 0f) }; LaunchedEffect(u1) { snapshotFlow { wall.at }.collect { model.along = it / u1 } }; val still = remember { Along(0f) }
     val carry = remember { Carry(scope) }  // a book or an ornament in the hand
-    var asked by remember { mutableIntStateOf(0) }; var called by remember { mutableStateOf("" to 0) }; val now by remember(shelves, sections.size, starts, u) { derivedStateOf { val at = (wall.aim ?: wall.at) / u; fun seen(i: Int) = shelfOf(i).let { starts[it] < at + view * .6f && starts[it] + long[it] > at + view * .15f }
-        if (asked < sections.size && seen(asked)) asked else sections.indices.firstOrNull(::seen) ?: 0 } }
     // a book that has just been read moves to the front of the first shelf: that shelf comes back into view
     val newest = model.memory.recent.firstOrNull(); var known by remember { mutableStateOf(newest) }
-    LaunchedEffect(newest) { if (newest != known && model.carried) { known = newest; model.carried = false } else if (newest != known) { known = newest; asked = 0; wall.at = 0f } }
+    LaunchedEffect(newest) { if (newest != known && model.carried) { known = newest; model.carried = false } else if (newest != known) { known = newest; wall.at = 0f; list.scrollToItem(0) } }
     LaunchedEffect(Unit) { delay(1800); model.sortNew() }
-    val far = with(dens) { width.toPx() }; var popped by remember { mutableStateOf<String?>(null) }; BackHandler(popped != null) { popped = null }
-    LaunchedEffect(Unit) { var from = 0f; snapshotFlow { popped to wall.at }.collect { (p, x) -> if (p == null) from = x else if (abs(x - from) > far * .5f) popped = null } }
+    var popped by remember { mutableStateOf<String?>(null) }; BackHandler(popped != null) { popped = null }; val far = with(dens) { height.toPx() }; fun depth() = list.firstVisibleItemIndex * 200f * dens.density + list.firstVisibleItemScrollOffset
+    LaunchedEffect(Unit) { var from = 0f; snapshotFlow { popped to depth() }.collect { (p, x) -> if (p == null) from = x else if (abs(x - from) > far * .6f) popped = null } }
     // a book that is out of its row, and those being read, get their pages ready before they are opened
-    val cut = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(); val soon = remember(popped, model.memory.recent) { (listOfNotNull(popped?.substringAfter('|')) + model.memory.recent.take(3)).distinct().mapNotNull(model::book) }
-    val styles = soon.map { it to app.bookworm.reader.pageStyle(model, it, width, height, cut, 0.dp) }; LaunchedEffect(styles.map { it.first.id to it.second }, model.reading == null) { if (model.reading == null) model.prepare(styles, if (popped != null) 0 else 2500) }
+    val cut = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(); val soon = remember(popped, model.held, model.memory.recent) { (listOfNotNull(popped?.substringAfter('|'), (model.held as? Held.Volume)?.id) + model.memory.recent.take(3)).distinct().mapNotNull(model::book) }
+    val styles = soon.map { it to app.bookworm.reader.pageStyle(model, it, width, height, cut, 0.dp) }; LaunchedEffect(styles.map { it.first.id to it.second }, model.reading == null) { if (model.reading == null) model.prepare(styles, if (popped != null || model.held != null) 0 else 2500) }
     LaunchedEffect(model.reading) { if (model.reading != null) { if (model.away) delay(COVERED) else snapshotFlow { model.away }.first { it }; popped = null } }  // a book that was opened goes back to its place while nobody sees it
-    // ---- held against the side of the screen, the wall slides along ----
-    val zone = with(dens) { 40.dp.toPx() }
-    LaunchedEffect(carry.load) { if (carry.load != null) { popped = null; snapshotFlow { if (carry.fell) 0 else if (carry.at.x < zone) -1 else if (carry.at.x > far - zone) 1 else 0 }.collectLatest { d -> if (d != 0) { delay(260)
-        while (wall.by(d * zone * .16f) != 0f) { withFrameNanos { }; carry.look() } } } } }
+    // ---- held against the edge of the screen, the library moves along ----
+    val zone = with(dens) { 84.dp.toPx() }; val head = with(dens) { top.toPx() }; val foot = with(dens) { bottom.toPx() }
+    LaunchedEffect(carry.load) { if (carry.load != null) { popped = null; snapshotFlow { if (carry.fell) 0 else if (carry.at.y < head + zone * .6f) -1 else if (carry.at.y > far - foot - zone * .6f) 1 else 0 }.collectLatest { d -> if (d != 0) { delay(260); while (true) { if (list.scrollBy(d * zone * .11f) == 0f) break; withFrameNanos { }; carry.look() } } } } }
+    val places = remember { HashMap<String, LayoutCoordinates>() }; val begin = carry.load?.book != null && !carry.fell; val offers = if (begin) choices + ("+" to "New section") else choices
+    SideEffect { carry.rows.keys.removeAll { it.startsWith("chip:") }; if (begin) offers.forEach { (k, _) -> if (k != "All" && k != "Done") carry.rows["chip:$k"] = object : Berth {
+        override fun rect() = places[k]?.takeIf { it.isAttached }?.let { Rect(it.localToRoot(Offset.Zero), Size(it.size.width.toFloat(), it.size.height.toFloat())) }
+        override fun takes(l: Load) = l.book != null; override fun without(id: Int) = emptyList<Thing>()
+        override fun put(l: Load, x: Float): Boolean { val b = l.book ?: return false; model.carried = true; if (k == "+") model.held = Held.Fresh(b.id, "new", l.from) else if (k != b.genre) model.moveTo(b, k); return true }
+    } } }
+    fun rowHigh(foot: Dp, S: Float, tall: Float = TALL) = (tall * S).dp + foot
+    val FOOT = if (low) 34.dp else 44.dp; val tallest = if (covers) FACE + 9 else TALL; val rowH = rowHigh(FOOT, S, tallest)
     Box(Modifier.fillMaxSize().carries(carry)) {
-    Column(Modifier.fillMaxSize()) {
-        val chips: @Composable (Modifier) -> Unit = { m -> Chips(sections.map { it.name }, now, m, if (wide) 0.dp else 20.dp) { i -> asked = i; called = sections[i].key to called.second + 1; scope.launch { wall.go(starts[shelfOf(i)] * u) } } }
-        if (wide) Row(Modifier.padding(start = 34.dp, end = 26.dp, top = top + if (low) 4.dp else 22.dp).height(56.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-            Heading("My library", if (low) 26.sp else 36.sp); chips(Modifier.weight(1f)); NightSwitch(model.memory.settings.night, "Dark theme") { model.setNight(it) }
-        } else Column(Modifier.padding(top = top + 6.dp).height(110.dp)) {
-            Row(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(56.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Heading("My library", if (width < 400.dp) 27.sp else 31.sp, Modifier.weight(1f), lines = 1); NightSwitch(model.memory.settings.night, "Dark theme") { model.setNight(it) } }
-            chips(Modifier)
-        }
-        // the wall reaches to the foot of the screen, so that the light under the lowest shelf can fade there
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            Column(Modifier.fillMaxSize().graphicsLayer { clip = true; shape = Tower }.scrollable(wall.state, Orientation.Horizontal, enabled = carry.load == null)) {
-                for (r in 0 until rows) key(r) { Box(Modifier.fillMaxWidth().height(rowH)) {
-                    CompositionLocalProvider(LocalLook provides LocalLook.current.shelf(r)) { ShelfGlass(S, width, rowH, r == 0) }
-                    for (i in r until shelves.size step rows) key(shelves[i].key) { CompositionLocalProvider(LocalLook provides LocalLook.current.shelf(r)) { ShelfRow(model, shelves[i], S, width, rowH, if (shelves[i].key.substringBefore('#') == called.first) called.second else 0, r == 0, wall, starts[i], long[i], popped, carry) { popped = it } } }
-                } }
+        LazyColumn(Modifier.fillMaxSize().padding(top = top), list, PaddingValues(bottom = bottom + 16.dp), userScrollEnabled = carry.load == null) {
+            if (open != null) item("Continue") {
+                Part("Continue reading", Modifier.padding(horizontal = side).padding(top = if (wide) 6.dp else 12.dp, bottom = 10.dp))
+                Row(Modifier.padding(horizontal = if (wide) side else 0.dp), Arrangement.spacedBy(26.dp), Alignment.Top) {
+                    val footed = 76.dp; val high = (FACE * first).dp + 6.dp + footed
+                    Box(Modifier.width(w1).height(high).graphicsLayer { clip = true; shape = Tower }.scrollable(wall.state, Orientation.Horizontal, enabled = carry.load == null)) {
+                        ShelfGlass(first, w1, high, footed.value / first, !wide)
+                        ShelfRow(model, open, first, w1, high, footed.value / first, wall, lead, long, popped, carry) { popped = it }
+                    }
+                    if (beside) Today(model, false, Modifier.width(226.dp).padding(top = 4.dp))
+                }
             }
-            // where on the wall this is
-            if (end > 1f) { val look = LocalLook.current; Canvas(Modifier.offset(y = room).fillMaxWidth().height(12.dp).semantics { contentDescription = "Place along the shelves"; horizontalScrollAxisRange = ScrollAxisRange({ wall.at }, { wall.end }) }) {
-                val w = 72.dp.toPx(); val h = 4.dp.toPx(); val x = (size.width - w) / 2; val y = (size.height - h) / 2; val on = (w * size.width / (size.width + wall.end)).coerceAtLeast(14.dp.toPx()); val c = androidx.compose.ui.geometry.CornerRadius(h / 2)
-                drawRoundRect(look.text.copy(alpha = .16f), Offset(x, y), Size(w, h), c); drawRoundRect(look.text.copy(alpha = .7f), Offset(x + (w - on) * (wall.at / wall.end.coerceAtLeast(1f)).coerceIn(0f, 1f), y), Size(on, h), c)
-            } }
+            if (card && !beside) item("Today") { Today(model, true, Modifier.padding(horizontal = side).padding(top = if (open == null) 12.dp else 4.dp, bottom = 6.dp).fillMaxWidth()) }
+            item("Head") {
+                val look = LocalLook.current; val names = offers.map { it.second }; val now = offers.indexOfFirst { it.first == key }
+                val chips: @Composable (Modifier, Dp) -> Unit = { m, pad -> Chips(names, now, m, pad, { i -> val k = offers[i].first; val on = carry.over == "chip:$k"; Modifier.onGloballyPositioned { places[k] = it }.graphicsLayer { scaleX = if (on) 1.1f else 1f; scaleY = scaleX }.drawBehind { if (on) drawRoundRect(look.button, Offset(-3.dp.toPx(), -3.dp.toPx()), Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(size.height)) } }) { i -> if (offers[i].first != "+") { model.choice = offers[i].first; model.full = false } } }
+                val views: @Composable () -> Unit = { Segments(listOf("Show covers", "Show spines"), if (covers) 0 else 1, Modifier.width(104.dp), icons = listOf(Icons.covers, Icons.spines)) { i -> popped = null; model.settings { it.copy(spines = i == 1) } } }
+                Column(Modifier.padding(top = if (wide) 2.dp else 10.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(horizontal = side).fillMaxWidth().heightIn(min = 50.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Part("All books"); if (wide) chips(Modifier.weight(1f), 0.dp) else Spacer(Modifier.weight(1f)); if (model.books.isNotEmpty()) views() }
+                    if (!wide && choices.size > 2 || !wide && begin) chips(Modifier, side)
+                }
+            }
+            items(some.size, { some[it].key }) { i -> val s = some[i]
+                Box(Modifier.zIndex(if (popped?.startsWith(s.key + "|") == true) 1f else 0f).padding(horizontal = side).height(rowH)) { ShelfGlass(S, room, rowH, FOOT.value / S, false); ShelfRow(model, s, S, room, rowH, FOOT.value / S, still, 0f, view, popped, carry) { popped = it } }
+            }
+            if (some.size < rows.size) item("More") { Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), Alignment.Center) { PillButton("Show all ${model.chosen(key).size} books", main = false, high = 46.dp) { model.full = true } } }
+            item("Prizes") {
+                Row(Modifier.padding(horizontal = side).fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Part("Your awards"); Words("${model.memory.earned.size} of 1,000" + if (wide) " won" else "", 15.sp, color = LocalLook.current.soft); Spacer(Modifier.weight(1f))
+                    Row(Modifier.heightIn(min = 44.dp).tap("See all awards") { model.tab = Tab.Awards }, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Words("See all", 15.sp, color = LocalLook.current.title, weight = FontWeight.Bold); Icon(Icons.ahead, color = LocalLook.current.title, size = 16.dp, width = 2.2f) }
+                }
+                val A = if (wide) .80f else .66f; val va = room.value / A; val high = rowHigh(FOOT, A, 146f)
+                Box(Modifier.padding(horizontal = side).height(high)) { ShelfGlass(A, room, high, FOOT.value / A, false); ShelfRow(model, Section(prizes.key, prizes.name, prizes.note, emptyList(), if (set.plants == 2) emptyList() else prizes.things), A, room, high, FOOT.value / A, still, 0f, va, popped, carry) { popped = it } }
+            }
         }
+        InHand(carry, if (carry.load?.from == "Continue") first else if (carry.load?.from == "Awards") (if (wide) .80f else .66f) else S)
     }
-    InHand(carry, S)
+}
+
+/** How long was read today, and how long it takes to reach the goal or the next award. */
+@Composable
+fun Today(model: AppModel, slim: Boolean, modifier: Modifier = Modifier) {
+    val m = model.memory; val look = LocalLook.current; val day = (m.days[java.time.LocalDate.now().toEpochDay()]?.seconds ?: 0) / 60; val own = m.settings.goal; val goal = if (own > 0) own else model.awards.inSet(0).firstOrNull { it.n !in m.earned }?.goal ?: 60; val left = goal - day; val part = day / goal.toFloat()
+    val note = if (left <= 0) "You have reached your goal for today." else if (own > 0) "$left more ${if (left == 1) "minute" else "minutes"} to your goal for today." else "$left more ${if (left == 1) "minute wins" else "minutes win"} your next award."
+    if (slim) Column(modifier.sheet(26.dp).padding(20.dp, 15.dp), Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) { Heading("$day", 28.sp, color = look.text); Words("of $goal min today", 15.sp, Modifier.weight(1f).padding(start = 8.dp, bottom = 3.dp), look.soft); Words(if (left <= 0) "Done" else "$left to go", 15.sp, Modifier.padding(bottom = 3.dp), weight = FontWeight.Bold) }; Bar(part)
+    } else Column(modifier.sheet(30.dp).padding(22.dp, 20.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.target, size = 20.dp, width = 2f); Words("Today", 15.sp, weight = FontWeight.Bold) }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) { Heading("$day", 40.sp, color = look.text); Words(" of $goal min", 17.sp, Modifier.padding(bottom = 5.dp), look.soft, FontWeight.SemiBold, lines = 1) }
+        Box(Modifier.padding(top = 14.dp, bottom = 12.dp)) { Bar(part) }; Words(note, 14.sp, color = look.soft)
     }
 }
 
 /** As wide as the screen, but open above and below: a book drawn out of the top shelf is taller than its shelf. */
 private val Tower = androidx.compose.foundation.shape.GenericShape { size, _ -> addRect(Rect(0f, -size.height, size.width, size.height * 2)) }
 
-/** The glass of one shelf, with its strip of light. It looks the same all along, so it stays where it is while everything on it slides by. */
+/** The glass of one shelf. It looks the same all along, so it stays where it is while everything on it slides by. */
 @Composable
-private fun ShelfGlass(S: Float, width: Dp, rowH: Dp, top: Boolean) {
-    val look = LocalLook.current; val light = LocalLight.current; val u = S * LocalDensity.current.density; val view = width.value / S; val GLASS = rowH.value / S - FOOT
-    val p = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }; val blurs = remember(S) { HashMap<Int, android.graphics.BlurMaskFilter>() }
-    if (top && look.melts && look.night > 0f) Canvas(Modifier.offset(y = (-34).dp).wrapContentSize(Alignment.TopStart, true).size(width, (GLASS * S).dp + 34.dp)) { roomLight(look) }
-    Canvas(Modifier.offset(y = ((GLASS - 90) * S).dp).wrapContentSize(Alignment.TopStart, true).size(width, (90f * S).dp + rowH).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * u, 0f); shelf(90f, u, look, light.x, p, blurs, view + 28, -70f, rowH.value / S - 17f); drawContext.canvas.restore() }
+private fun ShelfGlass(S: Float, width: Dp, rowH: Dp, foot: Float, over: Boolean) {
+    val look = LocalLook.current; val u = S * LocalDensity.current.density; val glass = rowH - (foot * S).dp; val p = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }; val up = 80.dp
+    Canvas(Modifier.offset(y = glass - up).wrapContentSize(Alignment.TopStart, true).size(width, up + 120.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { thinShelf(up.toPx(), u, look, p, size.width / u, if (over) -10f else 0f, 88.dp.toPx() / u) }
 }
 
 @Composable
-private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp, call: Int, top: Boolean, wall: Along, start: Float, long: Float, popped: String?, carry: Carry, onPop: (String?) -> Unit) {
-    val look = LocalLook.current; val light = LocalLight.current; val dens = LocalDensity.current; val u = S * dens.density; val view = width.value / S; val GLASS = rowH.value / S - FOOT
+private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp, foot: Float, wall: Along, start: Float, long: Float, popped: String?, carry: Carry, onPop: (String?) -> Unit) {
+    val look = LocalLook.current; val light = LocalLight.current; val dens = LocalDensity.current; val u = S * dens.density; val view = width.value / S; val GLASS = rowH.value / S - foot
     fun d(n: Float) = (n * S).dp
     val got = model.memory.earned; val fixed = remember(s.books, got, s.key, view) { standing(model, s, view) }
-    val glow = remember { Animatable(0f) }; var heard by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(call) { if (call > heard) { heard = call; glow.animateTo(1f, tween(320)); glow.animateTo(0f, tween(1100, 200)) } }
     fun off() = wall.at - start * u
     val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun along(x: Float) = (x - (here[0]?.takeIf { it.isAttached }?.localToRoot(Offset.Zero)?.x ?: 0f) + off()) / u
@@ -271,19 +299,18 @@ private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp,
     val unseen = when { load?.thing == null -> null; held == null -> carry.stands.takeIf { carry.landed == s.key }; own -> load.thing.id; hover -> fresh; else -> null }
     val row = remember(bare, loose, spot, order, view) {
         val o = order; val p = spot; val b = held?.book
-        if (o != null) Lineup(fixed, o) else if (p != null && b != null) Lineup.fit(bare.take(p.i) + (if (s.key == "Continue") opened(b).let { Stands.Slot(it.w, it.h) } else Stands.Slot(thick(b), tall(b))) + bare.drop(p.i), p.after(loose), view) else Lineup.fit(bare, loose, view)
+        if (o != null) Lineup(fixed, o) else if (p != null && b != null) Lineup.fit(bare.take(p.i) + (if (s.key == "Continue") opened(b, s.note.toFloatOrNull() ?: 0f).let { Stands.Slot(it.w, it.h) } else if (s.covers) faced(b).let { Stands.Slot(it.w, it.h) } else Stands.Slot(thick(b), tall(b))) + bare.drop(p.i), p.after(loose), view) else Lineup.fit(bare, loose, view)
     }
     val berth = rememberUpdatedState(object : Berth {
         override fun rect() = here[0]?.takeIf { it.isAttached }?.let { Rect(it.localToRoot(Offset.Zero) - Offset(off(), 0f), Size(long * u, it.size.height.toFloat())) }
-        override fun takes(l: Load) = if (l.book != null) s.key != "Awards" else l.from == s.key || Lineup.fit(fixed, s.things, view).holds(THINGS.getValue(l.thing!!.kind).w, view)
+        override fun takes(l: Load) = if (l.book != null) s.key != "Awards" && s.books.isNotEmpty() else l.from == s.key || Lineup.fit(fixed, s.things, view).holds(THINGS.getValue(l.thing!!.kind).w, view)
         override fun without(id: Int) = Lineup.fit(fixed, s.things, view).let { r -> val l = r.without(id); l + s.things.filter { t -> t.id != id && l.none { it.id == t.id } } }
         override fun put(l: Load, x: Float): Boolean {
             val b = l.book; val t = l.thing
             if (b != null) {
                 if (s.key == "Awards") { model.message = "This shelf is for your awards."; return false }
-                if (s.name.isEmpty()) { model.held = Held.Fresh(b.id, s.key, l.from); return false }
                 val p = spotAt(bare, loose, view, along(x)); val others = s.books.filter { it.id != b.id }; val i = s.books.indexOfFirst { it.id == b.id }; val n = Lineup(bare, emptyList()).before[p.i].let { if (lone == null && i in 0 until it) it - 1 else it }
-                model.putBook(b.id, l.from, s.key, others.getOrNull(n - 1)?.id, others.getOrNull(n)?.id, if (lone == null && i >= 0) null else p.after(loose)); carry.landed = s.key; return true
+                model.stand(b.id, l.from, s.key, others.getOrNull(n - 1)?.id, others.getOrNull(n)?.id, if (lone == null && i >= 0) null else p.after(loose)); carry.landed = s.key; return true
             }
             if (t == null) return false; val r = Lineup.fit(fixed, s.things, view)
             if (l.from == s.key) { if (r.things.none { it.id == t.id }) return false; val m = r.moved(t.id, left(l, x)); model.arrange(s.key, m + s.things.filter { o -> m.none { it.id == o.id } }); return true }
@@ -302,20 +329,11 @@ private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp,
     val gone by remember(u, start, long, view) { derivedStateOf { val a = off() / u; a + view < -400 || a > long + 400 } }
     Box(Modifier.fillMaxWidth().height(rowH).zIndex(if (popped?.startsWith(s.key + "|") == true) 1f else 0f).onGloballyPositioned { here[0] = it }) {
         // ---- everything that slides ----
-        if (!gone) Box(Modifier.graphicsLayer { translationX = -off() }.wrapContentSize(Alignment.TopStart, true).size(d(long), rowH).semantics { if (s.name.isNotEmpty()) { heading(); contentDescription = "${s.name}, ${s.note}" } }
+        if (!gone) Box(Modifier.graphicsLayer { translationX = -off() }.wrapContentSize(Alignment.TopStart, true).size(d(long), rowH).semantics { heading(); contentDescription = "${s.name}, ${if (s.key == "Continue") "Tap a book to carry on" else s.note}" }
             .pointerInput(s.key, u) { val spot = { p: Offset -> val x = p.x / u; val r = currentRow(model, s.key, fixed, view); r.before[r.fixed.count { f -> r.at.getValue(f.key) + f.w / 2 < x }] }; detectTapGestures(onLongPress = { if (currentRow(model, s.key, fixed, view).end + 60 > view - SIDE) model.message = "This shelf is full. Ornaments come back when there is room." else model.held = Held.Space(s.key, spot(it)) }) { onPop(null) } }) {
-            // ---- called by its name at the top of the page: the light along the glass swells for a moment ----
-            if (glow.value > 0f || under > 0f) Canvas(Modifier.zIndex(-1f).fillMaxSize()) {
-                val y = GLASS * u; val g = maxOf(glow.value, under); val c = look.pool; val up = 120 * u; val low = 40 * u
-                drawRect(Brush.verticalGradient(listOf(Color.Transparent, c.copy(alpha = .5f * g)), y - up, y), Offset(0f, y - up), Size(size.width, up)); drawRect(Brush.verticalGradient(listOf(c.copy(alpha = .62f * g), Color.Transparent), y, y + low), Offset(0f, y), Size(size.width, low))
-                drawRect(Color.White.copy(alpha = .8f * g), Offset(0f, y - 1.dp.toPx()), Size(size.width, 2.dp.toPx()))
-            }
-            val arms = ((from - 150) / ARMS).toInt().coerceAtLeast(0)..minOf(to, long - 60).let { ((it - 150) / ARMS).toInt() }
-            for (front in listOf(false, true)) for (i in arms) key("arm", i, front) {
-                Box(Modifier.zIndex(if (front) 1f else -.5f).offset(d(150 + i * ARMS - 40), d(GLASS - 12)).size(d(80f), d(96f)).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { Brackets(12f, listOf(40f), S, front, { (i and 3) * .16f - .24f }, Modifier.fillMaxSize(), i) }
-            }
+            if (under > 0f) Canvas(Modifier.zIndex(-1f).fillMaxSize()) { val y = GLASS * u; val up = 120 * u; drawRect(Brush.verticalGradient(listOf(Color.Transparent, look.pool.copy(alpha = .5f * under)), y - up, y), Offset(0f, y - up), Size(size.width, up)) }
             // the glass's front edge passes in front of everything that stands on it; only a book drawn out comes before it
-            Box(Modifier.zIndex(.5f).offset(y = d(GLASS)).size(d(long), d(6f)).graphicsLayer { clip = true }) { Canvas(Modifier.graphicsLayer { translationX = off() }.wrapContentSize(Alignment.TopStart, true).size(width, d(6f))) { drawContext.canvas.save(); drawContext.canvas.translate(-14 * u, 0f); shelfEdge(0f, u, look, light.x, view + 28); drawContext.canvas.restore() } }
+            Box(Modifier.zIndex(.5f).offset(y = d(GLASS)).size(d(long), 5.dp).graphicsLayer { clip = true }) { Canvas(Modifier.graphicsLayer { translationX = off() }.wrapContentSize(Alignment.TopStart, true).size(width, 5.dp)) { thinEdge(0f, look) } }
             // always built in the same order: an ornament that changed places here while it is held would slip from under the finger
             val still = remember(row) { row.all.filter { it !is Stands.Piece } + row.all.filterIsInstance<Stands.Piece>().sortedBy { it.thing.id } }
             still.forEach { e ->
@@ -327,7 +345,7 @@ private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp,
                         is Stands.Slot -> {}
                         is Stands.Volume -> { val id = s.key + "|" + e.book.id; val on = popped == id; val k = animateFloatAsState(if (on) 1f else 0f, tween(SLOW, easing = LinearEasing), label = "pop")
                             val near by remember { derivedStateOf { k.value > 0f } }
-                            Box(Modifier.zIndex(if (on) 5f else if (near) 4f else 0f).stand().seated(carry, carry.has(e.book, s.key))) { ShelfBook(e.book, d(e.w), d((e.h * e.book.widthMm / e.book.heightMm).coerceAtMost(200f)), d(e.h), (.98f / S).coerceIn(1.16f, 1.7f), on, near, { k.value }, { half -> val lo = off() + 14 * u + half - go * u; val hi = off() + (view - 14) * u - half - go * u; if (lo > hi) (lo + hi) / 2 else (e.w * u / 2).coerceIn(lo, hi) }, { onPop(null); model.held = Held.Volume(e.book.id) }, { o, f -> carry.take(if (on) Load(e.book, null, s.key, o, TURNED, TIPPED) else Load(e.book, null, s.key, o), f); onPop(null) }, gone = on && model.reading?.id == e.book.id, roof = if (top) (GLASS - e.h) * u else Float.MAX_VALUE) { r -> if (on) model.open(e.book, r, true) else onPop(id) } } }
+                            Box(Modifier.zIndex(if (on) 5f else if (near) 4f else 0f).stand().seated(carry, carry.has(e.book, s.key))) { ShelfBook(e.book, d(e.w), d((e.h * e.book.widthMm / e.book.heightMm).coerceAtMost(200f)), d(e.h), (.98f / S).coerceIn(1.16f, 1.7f), on, near, { k.value }, { half -> val lo = off() + 14 * u + half - go * u; val hi = off() + (view - 14) * u - half - go * u; if (lo > hi) (lo + hi) / 2 else (e.w * u / 2).coerceIn(lo, hi) }, { onPop(null); model.held = Held.Volume(e.book.id) }, { o, f -> carry.take(if (on) Load(e.book, null, s.key, o, TURNED, TIPPED) else Load(e.book, null, s.key, o), f); onPop(null) }, gone = on && model.reading?.id == e.book.id, roof = Float.MAX_VALUE) { r -> if (on) model.open(e.book, r, true) else onPop(id) } } }
                         is Stands.Pile -> {
                             // how far each of its books has been drawn out: one that is away throws no shade here
                             val outs = remember { mutableStateMapOf<String, State<Float>>() }; val away = { outs[e.books[0].key]?.value ?: 0f }; val gone = { i: Int -> part(outs[e.books[i].key]?.value ?: 0f, 0f, .3f) }
@@ -343,7 +361,7 @@ private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp,
                                 // drawn out first, then stood up; the turn to the cover follows
                                 val up = part(k.value, .2f, .62f); translationX = (go + own) * u; translationY = (v.h / 2 - foot - lh / 2) * u * (1 - up); rotationZ = (if (hangs(v.book)) 90 else -90) * (1 - up); scaleX = FLAT + (1 - FLAT) * up; scaleY = scaleX
                             }.size(d(v.w), d(v.h)).seated(carry, carry.has(v.book, s.key), if (hangs(v.book)) -1 else 1)) {
-                                ShelfBook(v.book, d(v.w), d((v.h * v.book.widthMm / v.book.heightMm).coerceAtMost(200f)), d(v.h), (.98f / S).coerceIn(1.16f, 1.7f), on, near, { k.value }, { half -> val me = (go + own) * u; val lo = off() + 14 * u + half - me; val hi = off() + (view - 14) * u - half - me; if (lo > hi) (lo + hi) / 2 else (v.w * u / 2).coerceIn(lo, hi) }, { onPop(null); model.held = Held.Volume(v.book.id) }, { o, f -> carry.take(if (on) Load(v.book, null, s.key, o, TURNED, TIPPED) else Load(v.book, null, s.key, o, lying = if (hangs(v.book)) -1 else 1), f); onPop(null) }, i, on && model.reading?.id == v.book.id, if (top) (GLASS - v.h) * u else Float.MAX_VALUE) { r -> if (on) model.open(v.book, r, true) else onPop(id) }
+                                ShelfBook(v.book, d(v.w), d((v.h * v.book.widthMm / v.book.heightMm).coerceAtMost(200f)), d(v.h), (.98f / S).coerceIn(1.16f, 1.7f), on, near, { k.value }, { half -> val me = (go + own) * u; val lo = off() + 14 * u + half - me; val hi = off() + (view - 14) * u - half - me; if (lo > hi) (lo + hi) / 2 else (v.w * u / 2).coerceIn(lo, hi) }, { onPop(null); model.held = Held.Volume(v.book.id) }, { o, f -> carry.take(if (on) Load(v.book, null, s.key, o, TURNED, TIPPED) else Load(v.book, null, s.key, o, lying = if (hangs(v.book)) -1 else 1), f); onPop(null) }, i, on && model.reading?.id == v.book.id, Float.MAX_VALUE) { r -> if (on) model.open(v.book, r, true) else onPop(id) }
                             }
                             } }
                         }
@@ -378,7 +396,11 @@ private fun spotAt(fixed: List<Stands>, things: List<Thing>, view: Float, x: Flo
     val r = Lineup.fit(fixed, things, view); val i = fixed.count { f -> r.at.getValue(f.key) + f.w / 2 < x }; val n = r.before[i]
     return Spot(i, n, things.filter { t -> t.at == n && (r.at["t${t.id}"] ?: 0f) + (THINGS[t.kind]?.w ?: 0f) / 2 >= x || t.at > n && i == fixed.size }.map { it.id }.toSet())
 }
-private fun opened(b: Book): Stands.Opened { val h = tall(b); val w = h * b.widthMm / b.heightMm; val k = (150f / w).coerceAtMost(1f); return Stands.Opened(b, w * k, h * k) }
+private const val FACE = 165f // how tall covers are
+private fun across(b: Book) = (FACE * b.widthMm / b.heightMm).coerceIn(92f, 146f)
+/** A book being read, in a place at least [cell] wide, so that there is room for its name under it. */
+private fun opened(b: Book, cell: Float): Stands.Opened { val w = across(b); return Stands.Opened(b, maxOf(w, cell), FACE, w, true) }
+private fun faced(b: Book): Stands.Opened { val w = across(b); return Stands.Opened(b, w, FACE, w, false) }
 
 /** Tap to switch a light, hold for the list of ornaments, hold and move to stand it somewhere else. */
 @Composable
@@ -502,24 +524,25 @@ private fun Face(img: ImageBitmap?, w: Dp, h: Dp, b: Book, warm: Color, shade: B
     }
 }
 
-/** A book that is being read, its cover to the room, with how far it has got. */
+/** A book with its cover to the room. One that is being read has its name under the shelf, and how far it has got; a tap opens it. Any other shows what can be done with it. */
 @Composable
 private fun Opened(model: AppModel, e: Stands.Opened, S: Float, onHold: () -> Unit, onTake: (Offset, Offset) -> Unit) {
-    val b = e.book; val look = LocalLook.current; val dens = LocalDensity.current; val hp = with(dens) { (e.h * S).dp.roundToPx() }; val wp = with(dens) { (e.w * S).dp.roundToPx() }
+    val b = e.book; val look = LocalLook.current; val dens = LocalDensity.current; val hp = with(dens) { (e.h * S).dp.roundToPx() }; val wp = with(dens) { (e.cw * S).dp.roundToPx() }
     val img = picture("${b.look}c$wp×$hp") { cover(b, wp, hp) }; val done = model.memory.progress[b.id] ?: 0f; val where = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // the reader sends the book back to this place, and it stays empty until the book is here
-    DisposableEffect(b.id) { val at = { where[0]?.takeIf { it.isAttached }?.boundsInRoot() }; model.standing[b.id] = at; onDispose { if (model.standing[b.id] === at) model.standing.remove(b.id) } }
-    var raised by remember { mutableStateOf(false) }; val up by animateFloatAsState(if (raised) 1f else 0f, spring(1f, 500f), label = "lift"); val tap = { model.open(b, where[0]?.takeIf { it.isAttached }?.boundsInRoot()) }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (model.away && model.reading?.id == b.id) 0f else 1f }.onGloballyPositioned { where[0] = it }.holds(b.id, tap, onHold, { raised = it }, onTake).semantics(mergeDescendants = true) { role = Role.Button; onClick { tap(); true }; onLongClick("Change or move") { onHold(); true } }.graphicsLayer { translationY = -5.dp.toPx() * up }
-        .drawBehind { softShadow(4.dp.toPx(), look.shadow, 12.dp.toPx(), 6.dp.toPx(), .5f) }) {
-        if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = if (look.night > 0) ColorFilter.tint(lerp(Color.White, look.washed(look.lit(Color(0xFFE0BC98)), .22f), look.night), BlendMode.Modulate) else null)
-        else Box(Modifier.fillMaxSize().background(Color(b.color)).semantics { contentDescription = b.title })
-        if (look.night > 0f) Canvas(Modifier.fillMaxSize()) { fromAbove(look, BlendMode.SrcOver, .7f) }
-        if (img != null) Mirrored(img, (e.h * S).dp)
-        // a slip across the foot of the cover
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding((5 * S).dp).background(Color(0xD9101018), androidx.compose.foundation.shape.RoundedCornerShape((9 * S).dp)).padding(horizontal = (7 * S).dp, vertical = (5 * S).dp).semantics(mergeDescendants = true) { contentDescription = done(b, done) }, Arrangement.spacedBy((3 * S).dp)) {
-            Words(if (done >= 1f) "Finished" else if (done <= 0f) "New" else "${(done * 100).roundToInt().coerceIn(1, 99)}%", (12 * S).coerceAtLeast(12f).sp, lines = 1, weight = FontWeight.SemiBold, color = Color.White)
-            Canvas(Modifier.fillMaxWidth().height(4.dp)) { val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2); drawRoundRect(Color(0x40FFFFFF), cornerRadius = r); if (done > 0f) drawRoundRect(Brush.horizontalGradient(listOf(look.bar1, look.bar2)), size = Size(size.width * done.coerceIn(.06f, 1f), size.height), cornerRadius = r) }
+    if (e.reading) DisposableEffect(b.id) { val at = { where[0]?.takeIf { it.isAttached }?.boundsInRoot() }; model.standing[b.id] = at; onDispose { if (model.standing[b.id] === at) model.standing.remove(b.id) } }
+    var raised by remember { mutableStateOf(false) }; val up by animateFloatAsState(if (raised) 1f else 0f, spring(1f, 500f), label = "lift"); val tap = { if (e.reading) model.open(b, where[0]?.takeIf { it.isAttached }?.boundsInRoot()) else onHold() }
+    Box(Modifier.fillMaxSize().holds(b.id, tap, onHold, { raised = it }, onTake).semantics(mergeDescendants = true) { role = Role.Button; contentDescription = if (e.reading) "${b.title}, ${done(b, done)}" else "${b.title}, options"; onClick { tap(); true }; onLongClick("Change or move") { onHold(); true } }) {
+        Box(Modifier.size((e.cw * S).dp, (e.h * S).dp).graphicsLayer { alpha = if (e.reading && model.away && model.reading?.id == b.id) 0f else 1f }.onGloballyPositioned { where[0] = it }.graphicsLayer { translationY = -5.dp.toPx() * up }.drawBehind { softShadow(4.dp.toPx(), look.shadow, 10.dp.toPx(), 5.dp.toPx(), .42f) }) {
+            val skin = Modifier.fillMaxSize().graphicsLayer { clip = true; shape = COVER }
+            if (img != null) Image(img, null, skin, contentScale = ContentScale.FillBounds, colorFilter = if (look.night > 0) ColorFilter.tint(lerp(Color.White, Color(0xFFD6D2D6), look.night), BlendMode.Modulate) else null)
+            else Box(skin.background(Color(b.color)))
+            if (img != null && !e.reading) Mirrored(img, (e.h * S).dp)
+        }
+        if (e.reading) Column(Modifier.offset(y = (e.h * S).dp + 14.dp).wrapContentHeight(Alignment.Top, true).width((e.w * S).dp - 4.dp), Arrangement.spacedBy(4.dp)) {
+            Words(b.title, 15.sp, Modifier.fillMaxWidth(), weight = FontWeight.Bold, lines = 1, height = 1.2.em)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Bar(done, 5.dp) }; Words(if (done >= 1f) "Finished" else if (done <= 0f) "New" else "${(done * 100).roundToInt().coerceIn(1, 99)}%", 14.sp, color = look.soft, lines = 1) }
         }
     }
 }
+private val COVER = androidx.compose.foundation.shape.RoundedCornerShape(4.dp, 6.dp, 6.dp, 4.dp)

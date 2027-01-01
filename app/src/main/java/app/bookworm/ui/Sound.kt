@@ -150,10 +150,10 @@ private fun SoundList(model: AppModel) {
 fun ListenPart(model: AppModel, book: Book, name: String) {
     val n = model.narrator; val look = LocalLook.current
     when (name) {
-        "Voice" -> { val lang = n.lang; val mine = VOICES.filter { lang in it.langs && model.voices.has(it) }; mine.forEach { VoiceRow(model, it, lang) }; if (mine.isEmpty()) VoiceRow(model, DEVICE_VOICE, lang); VoiceLevel(model); Tongue(model, book); Words("More voices are in Settings, Narrator.", 15.sp, color = look.soft) }
+        "Voice" -> { val lang = n.lang; val mine = VOICES.filter { lang in it.langs && model.voices.has(it) }; mine.forEach { VoiceRow(model, it, lang) }; if (mine.isEmpty()) VoiceRow(model, DEVICE_VOICE, lang); VoiceLevel(model); Tongue(model, book); Words("More voices are in Settings, Listening.", 15.sp, color = look.soft) }
         "Who speaks" -> Speakers(model)
         "Speed" -> { PaceSlide(model); FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { listOf(.75f to "Slow", 1f to "Natural", 1.25f to "Quick", 1.5f to "Fast").forEach { (v, t) -> Flat(t, main = model.memory.settings.pace == v) { model.settings { it.copy(pace = v) }; n.paced() } } }; RestSlide(model) }
-        "Music" -> { MusicPicker(model, book); MusicLevel(model); Words("Whole albums to download are in Settings, Narrator.", 15.sp, color = look.soft) }
+        "Music" -> { MusicPicker(model, book); MusicLevel(model); Words("Whole albums to download are in Settings, Listening.", 15.sp, color = look.soft) }
         "Sounds" -> SceneChoices(model, n.lang)
         "Subtitles" -> SubtitleChoices(model, n.lang)
         "Skip" -> LeftOut(model, book)
@@ -348,7 +348,6 @@ fun narratorSettings(model: AppModel, lang: String, onLang: (String) -> Unit): L
     { Card("Music behind the voice") { MusicPicker(model, null); MusicLevel(model) } },
     { Card("Sounds of the story") { SceneChoices(model, lang) } },
     { Card("More music") { MusicShelf(model) } },
-    { Card("Other sounds") { Choice("Paper sound", "A rustle when a page turns", model.memory.settings.sound) { on -> model.settings { it.copy(sound = on) } } } },
     {
         Card("Letters for scanned pages") {
             Words("Some PDFs and all comics are only pictures. With the letters of a language, Bookworm can read those pages aloud too.", 16.sp)

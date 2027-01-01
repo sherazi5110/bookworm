@@ -3,6 +3,7 @@ package app.bookworm.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,38 +30,39 @@ fun HeldCard(model: AppModel, held: Held, room: Dp, onClose: () -> Unit) = when 
 
 @Composable
 internal fun Sheet(room: Dp, wide: Dp, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.widthIn(max = wide).fillMaxWidth().heightIn(max = room).sheet(34.dp, LocalLook.current.panel, blur = 6.dp, depth = 46.dp).solid().padding(vertical = 18.dp), Arrangement.spacedBy(14.dp), content = content)
+    Column(Modifier.widthIn(max = wide).fillMaxWidth().heightIn(max = room).sheet(34.dp, LocalLook.current.panel, blur = 6.dp, depth = 46.dp).solid().padding(vertical = 22.dp), Arrangement.spacedBy(14.dp), content = content)
 
 @Composable
 internal fun Top(title: String, note: String, onClose: () -> Unit, lead: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     lead(); Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) { Heading(title, 22.sp, lines = 3); if (note.isNotEmpty()) Words(note, 15.sp, color = LocalLook.current.soft, lines = 2) }
-    RoundButton(Icons.close, "Close", onGlass = false, onClick = onClose)
+    RoundButton(Icons.close, "Close", tone = LocalLook.current.chip, onClick = onClose)
 }
 
+/** What can be done with a book: read it or hear it, and the rest in a few lines. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookCard(model: AppModel, b: Book, room: Dp, onClose: () -> Unit) {
-    var sure by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf<String?>(null) }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) { model.coverPhoto(b, u); onClose() } }
-    Sheet(room, 520.dp) {
-        Top(b.title, b.author, onClose) { Cover(b, 64.dp) }
-        Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp), Arrangement.spacedBy(14.dp)) {
-            if (sure) {
-                Words("Delete this book from Bookworm? Your place, highlights and cover go with it. The file you added it from is not touched.", 17.sp)
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Flat("Keep it", Modifier.weight(1f).height(54.dp), radius = 27.dp) { sure = false }; MainButton("Delete", Modifier.weight(1f)) { onClose(); model.remove(b) } }
+    var moving by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf<String?>(null) }; val look = LocalLook.current; val m = model.memory; val p = m.progress[b.id] ?: 0f; val over = b.id in m.finished
+    Sheet(room, 460.dp) {
+        Top(b.title, listOfNotNull(b.author.ifEmpty { null }, done(b, p)).joinToString(" · "), onClose) { Cover(b, 104.dp * b.widthMm / b.heightMm) }
+        Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(12.dp)) {
+            if (!moving) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), Arrangement.spacedBy(10.dp)) {
+                    PillButton(if (p > 0f && !over) "Read on" else "Read", Modifier.weight(1f), Icons.read) { onClose(); model.open(b) }
+                    PillButton("Listen", Modifier.weight(1f), Icons.ears, main = false) { onClose(); model.goOn(b); model.show(b) }
+                }
+                Column {
+                    Leads(Icons.info, "About this book") { onClose(); model.detail = b }
+                    Leads(Icons.section, "Section", model.sectionNames[b.genre] ?: b.genre) { moving = true }
+                    Leads(Icons.brush, "Edit cover") { onClose(); model.editing = b }
+                    Leads(Icons.tick, if (over) "Mark as not finished" else "Mark as finished", arrow = false) { onClose(); model.finish(b, !over) }
+                    Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(look.line))
+                    Leads(Icons.bin, "Delete", arrow = false, color = look.title) { onClose(); model.discard(b) }
+                }
             } else {
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
-                    val m = Modifier.weight(1f).height(54.dp)
-                    Flat("Edit cover", m, Icons.pen, 27.dp, main = true) { onClose(); model.editing = b }; Flat("New cover photo", m, Icons.picture, 27.dp, pad = 8.dp, main = true) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                    Flat("Find a cover", m, Icons.search, 27.dp, pad = 8.dp) { onClose(); model.finding = AppModel.Finding(b, true) }; Flat("Find details", m, Icons.globe, 27.dp, pad = 8.dp) { onClose(); model.finding = AppModel.Finding(b) }
-                    Flat("About this book", m, Icons.book, 27.dp, pad = 8.dp) { onClose(); model.detail = b }; Flat("Delete", m, Icons.bin, 27.dp) { sure = true }
-                }
-                Words("Move to another section", 17.sp, Modifier.padding(top = 4.dp), weight = FontWeight.SemiBold)
-                if (b.id in model.memory.homes) Flat("Let Bookworm choose", icon = Icons.library, radius = 24.dp) { model.release(b); onClose() }
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                    model.sectionNames.forEach { (k, n) -> Flat(n, main = k == b.genre, radius = 24.dp) { if (k != b.genre) model.moveTo(b, k); onClose() } }
-                    if (naming == null) Flat("New section", icon = Icons.add, radius = 24.dp) { naming = "" }
-                }
+                Row(Modifier.heightIn(min = 48.dp).tap("Back") { moving = false }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(Icons.back, size = 19.dp, width = 2.2f); Words("Move to a section", 17.sp, weight = FontWeight.Bold) }
+                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { model.sectionNames.forEach { (k, n) -> Flat(n, main = k == b.genre, radius = 24.dp) { if (k != b.genre) model.moveTo(b, k); onClose() } } }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(10.dp)) { if (b.id in m.homes) PillButton("Choose for me", Modifier.weight(1f), Icons.wand, false, 12.dp) { model.release(b); onClose() }; if (naming == null) PillButton("New section", Modifier.weight(1f), Icons.add, false, 12.dp) { naming = "" } }
                 naming?.let { t -> Field("Name of the new section", t) { naming = it.take(28) }; MainButton("Move it there", Modifier.fillMaxWidth()) { val name = t.trim(); if (name.isNotEmpty()) { model.moveTo(b, model.sectionNames.entries.find { it.value.equals(name, true) }?.key ?: name); onClose() } } }
             }
         }

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -36,11 +37,16 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
     LaunchedEffect(reading != null, set.night, set.darkPages) { bars(reading != null, if (reading != null) set.darkPages else set.night) }
     val wall = rememberBackdrop().also { it.keep() }; val page = rememberBackdrop(); val pageBack = rememberBackdrop(); var covered by remember { mutableStateOf(false) }
 
-    CompositionLocalProvider(LocalLook provides remember(night, set.day, set.dark, set.dayOwn, set.darkOwn, set.dim, set.strip, set.power, set.edges, set.second, set.blend) { Look(night, set.dayOwn?.takeIf { set.day < 0 }?.let { ownTint(androidx.compose.ui.graphics.Color(it), false) } ?: DAYS.getOrElse(set.day) { DAYS[0] }, set.darkOwn?.takeIf { set.dark < 0 }?.let { ownTint(androidx.compose.ui.graphics.Color(it), true) } ?: NIGHTS.getOrElse(set.dark) { NIGHTS[0] }, set.dim, set.strip?.let { androidx.compose.ui.graphics.Color(it) }, set.power, set.edges, set.second?.takeIf { set.blend > 0 }?.let { androidx.compose.ui.graphics.Color(it) }, set.blend == 2) }, LocalPictures provides pictures, LocalLight provides rememberLight()) {
+    LaunchedEffect(set.sun) { if (set.sun) { fun dark(): Boolean { val h = java.time.LocalTime.now().hour; return h < 7 || h >= 19 }; var was = dark(); model.sun(); while (true) { delay(20_000); if (dark() != was) { was = !was; model.sun() } } } }
+    val act = androidx.activity.compose.LocalActivity.current; LaunchedEffect(set.hidden) { val f = android.view.WindowManager.LayoutParams.FLAG_SECURE; act?.window?.let { if (set.hidden) it.addFlags(f) else it.clearFlags(f) } }
+    val density = androidx.compose.ui.platform.LocalDensity.current; val larger = remember(density, set.menus) { androidx.compose.ui.unit.Density(density.density, density.fontScale * listOf(1f, 1.14f, 1.28f)[set.menus.coerceIn(0, 2)]) }; SideEffect { Ticker.still = set.calm }
+    val accent = remember(set.accent, set.dayOwn, set.darkOwn) { if (set.accent < 0) { val d = set.dayOwn ?: ACCENTS[0].button.toArgb(); ownAccent(androidx.compose.ui.graphics.Color(d), androidx.compose.ui.graphics.Color(set.darkOwn ?: d)) } else ACCENTS.getOrElse(set.accent) { ACCENTS[0] } }
+    fun c(i: Int) = androidx.compose.ui.graphics.Color(i)
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides larger, LocalLook provides remember(night, accent, set.dim, set.strip, set.power, set.edges, set.second, set.blend, set.plain, set.contrast) { Look(night, accent, set.dim, set.strip?.let(::c) ?: accent.button, set.power, set.edges, set.second?.takeIf { set.blend > 0 }?.let(::c), set.blend == 2, set.plain, set.contrast) }, LocalPictures provides pictures, LocalLight provides rememberLight()) {
         BoxWithConstraints(Modifier.fillMaxSize().background(LocalLook.current.solid)) {
             val wide = maxWidth >= 720.dp || maxWidth > maxHeight; val low = maxHeight < 520.dp; val tall = maxHeight > maxWidth
             val inset = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical).asPaddingValues(); val top = inset.calculateTopPadding(); val bottom = inset.calculateBottomPadding()
-            val navRoom = bottom + if (wide) 8.dp else 92.dp; val W = maxWidth; val H = maxHeight
+            val navRoom = bottom + if (wide) 8.dp else 96.dp; val head = top + if (low) 66.dp else 88.dp; val W = maxWidth; val H = maxHeight
             Box(Modifier.fillMaxSize().drawWithContent { if (!covered) drawContent() }) {
                 Box(Modifier.fillMaxSize().backdrop(page)) {
                     Box(Modifier.fillMaxSize().backdrop(wall)) {
@@ -49,17 +55,22 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
                     CompositionLocalProvider(LocalBackdrop provides wall) {
                         AnimatedContent(model.tab, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(160)) }, label = "tab") { t ->
                             when (t) {
-                                Tab.Library -> Library(model, wide, low, W, H, if (wide) top + 78.dp else top, navRoom)
-                                Tab.Awards -> AwardsScreen(model, wide, W, top, navRoom)
-                                Tab.Add -> AddScreen(model, wide, W, top, navRoom)
-                                Tab.Settings -> SettingsScreen(model, wide, if (wide) top + 78.dp else top, navRoom, wall)
+                                Tab.Library -> Library(model, wide, low, W, H, if (wide) head else top + 74.dp, navRoom)
+                                Tab.Awards -> AwardsScreen(model, wide, W, if (wide) head else top + 74.dp, navRoom)
+                                Tab.Add -> AddScreen(model, wide, W, if (wide) head else top + 74.dp, navRoom)
+                                Tab.Settings -> SettingsScreen(model, wide, if (wide) head else top, navRoom, wall)
                             }
                         }
+                    }
+                    // ---- the title, day or night, and adding books; on a phone the settings have a title of their own ----
+                    if (wide || model.tab != Tab.Settings) { val name = when (model.tab) { Tab.Library -> "My library"; Tab.Awards -> "Awards"; Tab.Add -> "Add books"; Tab.Settings -> "Settings" }
+                        Row(Modifier.padding(start = if (wide) 32.dp else 20.dp, end = if (wide) 32.dp else 20.dp, top = top + if (!wide) 14.dp else if (low) 8.dp else 20.dp).fillMaxWidth().height(50.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                            Heading(name, if (!wide) 31.sp else if (low || W < 900.dp) 27.sp else 34.sp, Modifier.weight(1f), lines = 1); SunMoon(model); if (wide && model.tab != Tab.Add) { if (W > 900.dp) PillButton("Add books", icon = Icons.add, high = 48.dp, pad = 19.dp) { model.tab = Tab.Add } else RoundButton(Icons.add, "Add books", tone = LocalLook.current.button, color = LocalLook.current.onButton) { model.tab = Tab.Add } } }
                     }
                 }
                 CompositionLocalProvider(LocalBackdrop provides page) {
                     AnimatedVisibility(!model.asking, if (wide) Modifier.align(Alignment.TopCenter) else Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-                        NavBar(model.tab, wide, Modifier.padding(top = if (wide) top + 10.dp else 30.dp, bottom = if (wide) 40.dp else bottom + 12.dp).padding(horizontal = 16.dp)) { model.tab = it }
+                        NavBar(model.tab, wide, Modifier.padding(top = if (wide) top + (if (low) 5.dp else 17.dp) else 30.dp, bottom = if (wide) 40.dp else bottom + 14.dp).padding(horizontal = 16.dp)) { model.tab = it }
                     }
                 }
             }
@@ -97,7 +108,7 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
                 val held = model.held; var lastHeld by remember { mutableStateOf(held) }; if (held != null) lastHeld = held; val close = { model.held = null }
                 BackHandler(held != null) { close() }
                 AnimatedVisibility(held != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
-                    Box(Modifier.fillMaxSize().background(LocalLook.current.scrim.copy(alpha = .34f)).tap("Close", close).padding(top = top, bottom = bottom).padding(14.dp), Alignment.Center) { Box(Modifier.animateEnterExit(scaleIn(spring(1f, 500f), .9f), scaleOut(targetScale = .96f))) { lastHeld?.let { HeldCard(model, it, H - top - bottom - 28.dp, close) } } }
+                    Box(Modifier.fillMaxSize().background(LocalLook.current.scrim).tap("Close", close).imePadding().padding(top = top, bottom = if (wide) bottom else 0.dp).padding(if (wide) 14.dp else 0.dp), if (wide) Alignment.Center else Alignment.BottomCenter) { Box(if (wide) Modifier.animateEnterExit(scaleIn(spring(1f, 500f), .9f), scaleOut(targetScale = .96f)) else Modifier.animateEnterExit(slideInVertically(spring(1f, 420f)) { it }, slideOutVertically(tween(200)) { it })) { lastHeld?.let { HeldCard(model, it, H - top - bottom - 28.dp, close) } } }
                 }
             }
 
@@ -124,13 +135,14 @@ fun App(model: AppModel, pictures: Pictures, bars: (reading: Boolean, dark: Bool
 
             // ---- short messages, and awards as they are won ----
             val won = model.won.firstOrNull(); val note = model.message
-            LaunchedEffect(note) { if (note != null) { delay(4500); model.message = null } }
+            LaunchedEffect(note) { if (note != null) { delay(if (model.undo != null) 5200 else 4500); model.message = null } }
             LaunchedEffect(won) { if (won != null) { delay(3600); model.won = model.won.drop(1) } }
             CompositionLocalProvider(LocalLook provides if (reading != null && !staged) LocalLook.current.at(if (set.darkPages) 1f else 0f) else LocalLook.current, LocalBackdrop provides if (staged) air else if (reading != null) pageBack else if (model.detail != null || model.editing != null || model.place != null) full else page) {
-                AnimatedVisibility(won != null || note != null, Modifier.align(Alignment.TopCenter).padding(top = top + if (wide) 84.dp else 14.dp).padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, slideInVertically(spring(.7f, 300f)) { -it * 2 } + fadeIn(), slideOutVertically { -it * 2 } + fadeOut()) {
-                    Row(Modifier.widthIn(max = 460.dp).heightIn(min = 56.dp).sheet(30.dp, LocalLook.current.panel.copy(alpha = .62f), blur = 5.dp, depth = 24.dp).then(if (won != null) Modifier.tap("See this award") { val a = won.n; if (reading == null) { model.won = model.won.drop(1); model.openAward = a } } else Modifier).padding(horizontal = 22.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                        if (won != null) { Trophy(won, true, 52.dp, null); Column { Words("New award", 15.sp); Words("${won.big} ${won.small}", 18.sp, weight = FontWeight.Bold) } }
-                        else Words(note ?: "", 16.sp, weight = FontWeight.Medium)
+                val hush = set.quiet && reading != null; var said by remember { mutableStateOf(note to model.undo) }; if (note != null) said = note to model.undo; val look = LocalLook.current
+                AnimatedVisibility(won != null && !hush || note != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + if (wide || reading != null) 28.dp else 100.dp).padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, slideInVertically(spring(.8f, 320f)) { it * 2 } + fadeIn(), slideOutVertically { it * 2 } + fadeOut()) {
+                    Row(Modifier.widthIn(max = 520.dp).heightIn(min = 52.dp).background(look.text, androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).then(if (won != null) Modifier.tap("See this award") { val a = won.n; if (reading == null) { model.won = model.won.drop(1); model.openAward = a } } else Modifier).padding(start = 24.dp, end = if (won == null && said.second != null) 10.dp else 24.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                        if (won != null && !hush) { Trophy(won, true, 48.dp, null); Column { Words("New award", 14.sp, color = look.wall); Words("${won.big} ${won.small}", 17.sp, color = look.wall, weight = FontWeight.Bold) } }
+                        else { Words(said.first ?: "", 16.sp, Modifier.weight(1f, false), look.wall, FontWeight.SemiBold); said.second?.let { u -> Box(Modifier.heightIn(min = 44.dp).tap("Undo", u).padding(horizontal = 14.dp), Alignment.Center) { androidx.compose.foundation.text.BasicText("Undo", style = androidx.compose.ui.text.TextStyle(look.wall, 16.sp, FontWeight.ExtraBold, fontFamily = Type.figtree, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) } } }
                     }
                 }
             }

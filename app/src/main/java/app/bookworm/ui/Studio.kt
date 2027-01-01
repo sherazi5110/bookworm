@@ -272,7 +272,7 @@ internal fun Mixer(c: Int, light: Boolean = true, onPick: (Int) -> Unit) {
 @Composable
 fun Field(title: String, text: String, onChange: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val look = LocalLook.current; Label(title)
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(look.panel).padding(horizontal = 20.dp, vertical = 14.dp)) { BasicTextField(text, onChange, Modifier.fillMaxWidth().semantics { contentDescription = title }, singleLine = true, textStyle = TextStyle(look.text, 17.sp, fontFamily = Type.figtree), cursorBrush = SolidColor(look.text)) }
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(look.chip).padding(horizontal = 20.dp, vertical = 14.dp)) { BasicTextField(text, onChange, Modifier.fillMaxWidth().semantics { contentDescription = title }, singleLine = true, textStyle = TextStyle(look.text, 17.sp, fontFamily = Type.figtree), cursorBrush = SolidColor(look.text)) }
 }
 
 @Composable

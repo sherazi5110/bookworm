@@ -50,6 +50,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val TEXT = intArrayOf(18, 20, 23, 27)
+/** How large the letters in books are. */
+internal fun size(set: app.bookworm.data.Settings): Float = (if (set.points > 0) set.points else TEXT[set.textSize]).toFloat()
 
 /** The pages near the open one, drawn ahead of time. */
 private class Shown(val pages: Pages) {
@@ -62,7 +64,7 @@ private class Shown(val pages: Pages) {
 fun pageStyle(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: Dp): PageStyle {
     val dens = LocalDensity.current; val set = model.memory.settings; val two = width > height && width >= 560.dp || minOf(width, height) >= 600.dp
     val W = with(dens) { width.roundToPx() }; val H = with(dens) { height.roundToPx() }
-    return PageStyle(if (two) W / 2 else W, H, dens.density, with(dens) { (if (set.points > 0) set.points else TEXT[set.textSize]).sp.toPx() }, set.darkPages, two, with(dens) { top.roundToPx() }, with(dens) { bottom.roundToPx() }, book.rtl, set.hand, Papers.tone(set), (if (set.darkPages) set.inkDark else set.ink) ?: 0, set.strong, set.lead, set.margin, set.trim && book.format == app.bookworm.data.Format.PDF && !book.comic)
+    return PageStyle(if (two) W / 2 else W, H, dens.density, with(dens) { size(set).toInt().sp.toPx() }, set.darkPages, two, with(dens) { top.roundToPx() }, with(dens) { bottom.roundToPx() }, book.rtl, set.hand, Papers.tone(set), (if (set.darkPages) set.inkDark else set.ink) ?: 0, set.strong, set.lead, set.margin, set.trim && book.format == app.bookworm.data.Format.PDF && !book.comic)
 }
 
 @Composable

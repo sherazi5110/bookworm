@@ -99,8 +99,8 @@ class Engines(private val context: Context, private val voices: Voices) : Engine
 
     // ---- the device's own voice, written to a file and read back so that everything after it works the same ----
     private suspend fun device(text: String, lang: String): Sound {
-        val t = device ?: run { val ready = CompletableDeferred<Boolean>(); val made = TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }; if (!ready.await()) { made.shutdown(); throw IOException("This device has no voice of its own. Download one in Settings, Narrator.") }; device = made; made }
-        if (t.setLanguage(Locale.forLanguageTag(lang)) < 0) throw IOException("This device cannot speak ${LANGUAGES[lang] ?: "this language"}. Download a voice in Settings, Narrator.")
+        val t = device ?: run { val ready = CompletableDeferred<Boolean>(); val made = TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }; if (!ready.await()) { made.shutdown(); throw IOException("This device has no voice of its own. Download one in Settings, Listening.") }; device = made; made }
+        if (t.setLanguage(Locale.forLanguageTag(lang)) < 0) throw IOException("This device cannot speak ${LANGUAGES[lang] ?: "this language"}. Download a voice in Settings, Listening.")
         val f = File(context.cacheDir, "said.wav"); val done = CompletableDeferred<Boolean>()
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() { override fun onStart(id: String?) {}; override fun onDone(id: String?) { done.complete(true) }; @Deprecated("") override fun onError(id: String?) { done.complete(false) }; override fun onError(id: String?, code: Int) { done.complete(false) } })
         if (t.synthesizeToFile(text, null, f, "said") != TextToSpeech.SUCCESS || !done.await()) throw IOException("This device’s voice stopped. Try a downloaded one.")
