@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
     private var turned = false
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
+    /** Also when the reader comes back from Android's page where looking through the storage is allowed. */
+    override fun onResume() { super.onResume(); model.gather() }
     override fun onStop() { super.onStop(); model.saveNow(); smooth() }
 
     // how smooth the screens are: of all pictures, how many came late, for each place in the app

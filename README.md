@@ -37,6 +37,7 @@ Something is wrong, or you have an idea? Use Settings, Help, Report a problem in
 | ![Dressing a cover](docs/covers.jpg) | ![The library](docs/library.jpg) |
 
 - Reads PDF, EPUB, comics, text and more
+- Finds the EPUB, Kindle, FB2 and comic files on the device by itself, if you allow access to the storage. It never opens other files, and nothing leaves the device
 - Natural voices on the device, in 28 languages, downloaded when wanted
 - A narrator's screen with subtitles, a sleep timer, and music behind the voice
 - A voice model on the reader's own computer can read instead: any program that answers at `/v1/audio/speech` (`voice/Far.kt`). It is told the tone that suits the book and the sentence

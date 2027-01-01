@@ -71,6 +71,7 @@ data class Settings(
     val menus: Int = 0, val contrast: Boolean = false, val calm: Boolean = false, val hidden: Boolean = false, // larger menus; darker words; less movement; nothing to be seen among the recent apps
     val unwon: Boolean = true, val tell: Boolean = true, // awards not won yet are on show; a message for each new one
     val type: Int = 0, val single: Boolean = false, val ruler: Boolean = false, // the letters of books: with serifs (0), without (1), and the easiest to tell apart (2); one page where two would fit; a band that shows the line being read
+    val gather: Boolean = true, // books on the device come to the shelf by themselves, once Android lets Bookworm look
     val keys: Boolean = false, val sunset: Boolean = false, // the volume buttons turn pages; warmer light in the evening
 )
 

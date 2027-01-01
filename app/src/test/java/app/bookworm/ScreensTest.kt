@@ -66,6 +66,7 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletHelpTest : Walk() { @Test fun help() = help("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneSoundsTest : Walk() { @Test fun sounds() = sounds("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletSoundsTest : Walk() { @Test fun sounds() = sounds("tablet") }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneGatherTest : Walk() { @Test fun gathered() = gathered("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneTourTest : Walk() { @Test fun day() = tour("phone", false); @Test fun night() = tour("phone", true) }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletTourTest : Walk() { @Test fun day() = tour("tablet", false); @Test fun night() = tour("tablet", true) }
 abstract class Walk {
@@ -160,6 +161,19 @@ abstract class Walk {
         spot(1, "Sort 2 books now"); shot("$p-w5-settings")
         act(rule.onNodeWithText("Sort 2 books now")); wait("sorted") { model.memory.found.size == 2 }; settle(); assertEquals(listOf("Plays", "Science", "Mine"), listOf("s1", "s2", "s3").map { model.book(it)!!.genre }); assertEquals("The Complete Works of William Shakespeare is now in Plays.", model.message)
         model.message = null; model.release(l[1]); wait("found again") { model.book("s2")!!.genre == "Art" }; model.tab = Tab.Library; settle(); shot("$p-w6-sorted")
+    }
+
+    /** Books found in the storage: only books, each once, and never again after they were deleted. */
+    protected fun gathered(p: String) {
+        model.forget(); model.fill(emptyList()); val root = File(rule.activity.cacheDir, "storage").apply { mkdirs() }; fun put(n: String, t: String) = File(root, n).apply { parentFile!!.mkdirs(); writeText(t); setLastModified(System.currentTimeMillis() - 60_000) }
+        fun fb(t: String) = "<?xml version='1.0' encoding='utf-8'?><FictionBook><description><title-info><author><first-name>Ann</first-name><last-name>Writer</last-name></author><book-title>$t</book-title></title-info></description><body><section><title><p>One</p></title><p>${"Some words of $t. ".repeat(40)}</p></section></body></FictionBook>"
+        put("Books/river.fb2", fb("The River")); put("Download/deep/er/hill.FB2", fb("The Hill")); put("Download/copy.fb2", fb("The River")); put("Download/bill.pdf", "%PDF-1.4 bill"); put("Download/wrong.epub", "%PDF-1.4 bill"); put("letter.txt", "Dear Sir"); put("broken.epub", "nothing"); put(".hidden/a.fb2", fb("Hidden")); put("Android/data/b.fb2", fb("Of another app"))
+        var ok = false; model.scout.allowed = { ok }; model.scout.roots = { listOf(root) }; fun titles() = model.memory.imported.map { it.title }.sorted()
+        model.gather(); settle(); assertTrue("not before it is allowed", titles().isEmpty()); spot(1, "Find books on this device"); shot("$p-gather-off"); ok = true; rule.runOnUiThread { model.gather() }; wait("they come") { model.gathering == null && model.memory.imported.size == 2 }; settle(); assertEquals(listOf("The Hill", "The River"), titles()); assertEquals("2 books from this device are on your shelf.", model.message); shot("$p-gather-on"); assertTrue(File(root, "Books/river.fb2").exists())
+        // one is deleted, a new one is put there, and another copy of the deleted one
+        model.message = null; model.remove(model.memory.imported.first { it.title == "The River" }); Thread.sleep(200); settle(); put("again.fb2", fb("The River")); put("sea.fb2", fb("The Sea")); rule.runOnUiThread { model.gather() }; wait("the new one comes") { model.memory.imported.any { it.title == "The Sea" } }; settle(); assertEquals(listOf("The Hill", "The Sea"), titles()); assertTrue("the file itself stays", File(root, "Books/river.fb2").exists())
+        model.message = null; rule.runOnUiThread { model.gather(true) }; wait("nothing new") { model.message == "No new books on this device." }
+        model.settings { it.copy(gather = false) }; put("sky.fb2", fb("The Sky")); rule.runOnUiThread { model.gather() }; settle(); assertEquals(2, titles().size); model.message = null; model.tab = Tab.Add; shot("$p-gather-add")
     }
 
     /** A book looked up on the internet: its details and another cover. */
@@ -532,7 +546,7 @@ abstract class Walk {
         for (m in listOf("Sunset", "Neon", "Northern lights", "Candlelight")) { act(m); shot("$p-mood-$m"); model.tab = Tab.Library; settle(); shot("$p-wall-$m"); spot(0, "Shelf light at night"); if (rule.onAllNodesWithContentDescription("Neon").fetchSemanticsNodes().isEmpty()) { rule.onAllNodes(hasContentDescription("Shelf light at night: ", true)).onLast().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() } }
         assertEquals(1, model.memory.settings.blend); act("Green as second colour"); assertEquals(0xFF57E07A.toInt(), model.memory.settings.second); act("Plain white"); assertEquals(0, model.memory.settings.blend); assertEquals(0xFFFFF4E4.toInt(), model.memory.settings.strip)
         // all of it is still there after a restart
-        val s = model.memory.settings.copy(dayOwn = 0xFF123456.toInt(), day = -1, edges = .4f, second = 0xFF7A35D8.toInt(), blend = 2, accent = -1, plain = true, plants = 1, sun = true, spines = true, sortBy = 3, hideDone = true, goal = 30, today = false, quiet = true, menus = 2, contrast = true, calm = true, hidden = true, unwon = false, tell = false, keys = true, sunset = true, type = 2, single = true, ruler = true); assertEquals(s, app.bookworm.data.Store.parse(app.bookworm.data.Store.json(app.bookworm.data.Memory(settings = s))).settings)
+        val s = model.memory.settings.copy(dayOwn = 0xFF123456.toInt(), day = -1, edges = .4f, second = 0xFF7A35D8.toInt(), blend = 2, accent = -1, plain = true, plants = 1, sun = true, spines = true, sortBy = 3, hideDone = true, goal = 30, today = false, quiet = true, menus = 2, contrast = true, calm = true, hidden = true, gather = false, unwon = false, tell = false, keys = true, sunset = true, type = 2, single = true, ruler = true); assertEquals(s, app.bookworm.data.Store.parse(app.bookworm.data.Store.json(app.bookworm.data.Memory(settings = s))).settings)
     }
 
     /** Pictures of one's own, cut into figurines: with OWN=file that picture, else a drawn one. */

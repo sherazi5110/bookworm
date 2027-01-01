@@ -130,18 +130,34 @@ fun AwardCard(model: AppModel, n: Int, onClose: () -> Unit) {
 }
 
 // ---- add books ----
+/** Lets Bookworm look for books on the device: asks Android first, if that is still needed. */
+@Composable
+fun rememberGather(model: AppModel): () -> Unit {
+    val here = androidx.compose.ui.platform.LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) model.gather(true) else model.message = "Android does not let Bookworm look. You can allow it in Android’s settings, Apps, Bookworm." }
+    return {
+        model.settings { it.copy(gather = true) }; fun go(action: String, own: Boolean) = try { here.startActivity(android.content.Intent(action).apply { if (own) data = android.net.Uri.parse("package:${here.packageName}") }); true } catch (_: android.content.ActivityNotFoundException) { false }
+        if (model.scout.allowed()) model.gather(true) else if (android.os.Build.VERSION.SDK_INT < 30) ask.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        else if (!go(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, true) && !go(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION, false)) model.message = "This device has no page to allow it. Choose the files yourself."
+    }
+}
+/** What is said about it wherever it can be switched on. */
+@Composable
+fun gatherNote(model: AppModel) = model.gathering?.let { (n, all) -> "Looking at $n of $all…" } ?: "EPUB, Kindle, FB2 and comics. No PDFs"
+
 @Composable
 fun AddScreen(model: AppModel, wide: Boolean, width: Dp, top: Dp, bottom: Dp) {
     val look = LocalLook.current; var find by rememberSaveable { mutableStateOf("") }; var kind by rememberSaveable { mutableIntStateOf(0) }; val side = if (wide) 32.dp else 20.dp
     val keys = model.sectionNames.keys.filter { k -> model.books.any { it.genre == k } }; val kinds = listOf("All") + keys.map { model.sectionNames[it] ?: it }; val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.import(it) }
     val choose = { if (!model.importing) pick.launch(arrayOf("*/*")) }
     val found = model.books.filter { (kind == 0 || it.genre == keys.getOrNull(kind - 1)) && (find.isBlank() || it.title.contains(find.trim(), true) || it.author.contains(find.trim(), true)) }
+    val gather = rememberGather(model); val own = @Composable { m: Modifier -> Column(m.sheet(28.dp).tap("Find books by itself") { gather() }.padding(22.dp, 20.dp), Arrangement.spacedBy(4.dp)) { Icon(Icons.search, size = 26.dp, width = 2f); Words(if (model.storage && model.memory.settings.gather) "Look again" else "Find books by itself", 18.sp, Modifier.padding(top = 10.dp), weight = FontWeight.Bold); Words(gatherNote(model), 15.sp, color = look.soft) } }
     val way: @Composable (Modifier, String, String, String, Boolean) -> Unit = { mod, icon, name, note, main -> val c = if (main) look.onButton else look.text
         Column(mod.sheetOr(main, look.button).tap(name) { choose() }.padding(22.dp, 20.dp), Arrangement.spacedBy(4.dp)) { Icon(icon, color = c, size = 26.dp, width = 2f); Words(name, 18.sp, Modifier.padding(top = 10.dp), c, FontWeight.Bold); Words(note, 15.sp, color = if (main) c else look.soft) } }
     LazyVerticalGrid(GridCells.Adaptive(if (wide) 128.dp else 96.dp), Modifier.fillMaxSize().padding(top = top), contentPadding = PaddingValues(side, if (wide) 4.dp else 12.dp, side, bottom + 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalArrangement = Arrangement.spacedBy(if (wide) 22.dp else 14.dp)) {
         item("file", { GridItemSpan(maxLineSpan) }) {
             val files = @Composable { m: Modifier -> way(m, Icons.folder, if (model.importing) "Adding…" else "Files on this device", "PDF, EPUB, Kindle, Word, text and comics", true) }; val cloud = @Composable { m: Modifier -> way(m, Icons.cloud, "Cloud storage", "Choose your online drive in the window that opens", false) }
-            if (wide) Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(16.dp)) { files(Modifier.weight(1f).fillMaxHeight()); cloud(Modifier.weight(1f).fillMaxHeight()) } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { files(Modifier.fillMaxWidth()); cloud(Modifier.fillMaxWidth()) }
+            if (wide) Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(16.dp)) { files(Modifier.weight(1f).fillMaxHeight()); own(Modifier.weight(1f).fillMaxHeight()); cloud(Modifier.weight(1f).fillMaxHeight()) } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { files(Modifier.fillMaxWidth()); own(Modifier.fillMaxWidth()); cloud(Modifier.fillMaxWidth()) }
         }
         if (model.books.isNotEmpty()) item("find", { GridItemSpan(maxLineSpan) }) {
             if (wide) Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Part("Your books"); if (keys.size > 1) Chips(kinds, kind, Modifier.weight(1f)) { kind = it } else Spacer(Modifier.weight(1f)); SearchBox("Title or author", find, Modifier.width(270.dp)) { find = it } }

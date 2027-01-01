@@ -28,7 +28,7 @@ import app.bookworm.AppModel
 fun Welcome(model: AppModel, wide: Boolean, W: Dp, H: Dp, top: Dp, bottom: Dp) {
     var step by rememberSaveable { mutableIntStateOf(0) }; val low = H < 520.dp; val end = { model.settings { it.copy(met = true) } }; val look = LocalLook.current; val back = LocalBackdrop.current
     BackHandler { if (step > 0) step-- else end() }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) { end(); model.import(l) } }
+    val gather = rememberGather(model); val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) { end(); model.import(l) } }
     Column(Modifier.fillMaxSize().solid().padding(top = top, bottom = bottom), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).height(52.dp), Arrangement.End) { if (step < 2) Flat("Skip", Modifier.width(86.dp)) { end() } }
         AnimatedContent(step, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { val s = if (targetState > initialState) 1 else -1; (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it / 5 * s } + fadeIn(tween(320, 90))) togetherWith (slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -it / 5 * s } + fadeOut(tween(200))) }, contentAlignment = Alignment.Center, label = "step") { n ->
@@ -43,7 +43,7 @@ fun Welcome(model: AppModel, wide: Boolean, W: Dp, H: Dp, top: Dp, bottom: Dp) {
                         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().sheet(32.dp, look.glass, 3.dp).padding(22.dp), Arrangement.spacedBy(12.dp)) { RoomChoices(model) }
                     }
                     else -> Column(column, Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                        text("Fill your shelves", "Choose book files from this device. PDF, EPUB, Kindle, comics, Word and more all work.")
+                        text("Fill your shelves", "Bookworm can find your EPUBs, Kindle books and comics by itself, if you allow it. PDF, Word and other files you choose yourself.")
                         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().sheet(32.dp, look.glass, 3.dp).padding(22.dp), Arrangement.spacedBy(16.dp)) {
                             for ((o, t, w) in listOf(Triple("mantel", "Tap a book", "It comes out of the shelf and turns to show its cover. Tap again to read."), Triple("fern", "Hold a book or an ornament", "Change its cover, move it, swap it or take it away. Hold and slide an ornament to stand it anywhere."), Triple("diya", "Tap a lamp or a candle", "It lights up. Tap again to put it out.")))
                                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { val f = THINGS.getValue(o); val k = 58f / maxOf(f.w, f.h); Box(Modifier.size(60.dp), Alignment.Center) { Figure(f, 1f, Modifier.size((f.w * k).dp, (f.h * k).dp)) }; Column(Modifier.weight(1f)) { Words(t, 18.sp, weight = FontWeight.SemiBold); Words(w, 16.sp, color = look.soft) } }
@@ -54,8 +54,8 @@ fun Welcome(model: AppModel, wide: Boolean, W: Dp, H: Dp, top: Dp, bottom: Dp) {
         }
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp), Arrangement.spacedBy(if (low) 6.dp else 12.dp), Alignment.CenterHorizontally) {
             if (!low) Canvas(Modifier.size(64.dp, 8.dp).semantics { stateDescription = "Step ${step + 1} of 3" }) { for (i in 0..2) drawCircle(look.text.copy(alpha = if (i == step) 1f else .28f), 4.dp.toPx(), Offset((12 + i * 20).dp.toPx(), center.y)) }
-            if (step < 2) MainButton(if (step == 0) "Start" else "Next", Modifier.fillMaxWidth()) { step++ } else if (low) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { MainButton("Choose books", Modifier.weight(1.3f)) { pick.launch(arrayOf("*/*")) }; GlassButton("Later", Modifier.weight(1f)) { end() } }
-            else { MainButton("Choose books", Modifier.fillMaxWidth(), Icons.file) { pick.launch(arrayOf("*/*")) }; GlassButton("I'll do it later", Modifier.fillMaxWidth()) { end() } }
+            if (step < 2) MainButton(if (step == 0) "Start" else "Next", Modifier.fillMaxWidth()) { step++ } else if (low) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { MainButton("Find my books", Modifier.weight(1.2f)) { end(); gather() }; GlassButton("Choose books", Modifier.weight(1.2f)) { pick.launch(arrayOf("*/*")) }; GlassButton("Later", Modifier.weight(1f)) { end() } }
+            else { MainButton("Find books on this device", Modifier.fillMaxWidth(), Icons.search) { end(); gather() }; GlassButton("Choose books myself", Modifier.fillMaxWidth()) { pick.launch(arrayOf("*/*")) }; GlassButton("I'll do it later", Modifier.fillMaxWidth()) { end() } }
         }
     }
 }

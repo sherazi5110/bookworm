@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.bookworm.data.Scout
 import app.bookworm.data.*
 import app.bookworm.ui.Fonts
 import app.bookworm.voice.Listener
@@ -396,7 +397,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (narrator.book?.id == b.id) narrator.stop(true) else narrator.letGo()
         change { it.copy(imported = it.imported.filter { x -> x.id != b.id }, recent = it.recent - b.id, position = it.position - b.id, progress = it.progress - b.id, marks = it.marks - b.id, covers = it.covers - b.id, sides = it.sides - b.id, homes = it.homes - b.id, found = it.found - b.id, highlights = it.highlights - b.id, tunes = it.tunes - b.id, tongues = it.tongues - b.id, heard = it.heard - b.id, within = it.within - b.id, facts = it.facts - b.id, strips = it.strips - b.id, order = it.order.mapValues { (_, l) -> l - b.id }) }
         detail = null
-        viewModelScope.launch(Dispatchers.IO) { importer.delete(b); app.bookworm.reader.Shelved.forget(getApplication(), b); app.bookworm.voice.Print.forget(getApplication(), b) }
+        viewModelScope.launch(Dispatchers.IO) { scout.gone(b.id); importer.delete(b); app.bookworm.reader.Shelved.forget(getApplication(), b); app.bookworm.voice.Print.forget(getApplication(), b) }
     }
 
     fun import(uris: List<Uri>) {
@@ -412,6 +413,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             message = problem ?: when { added == 0 -> "That book is already on your shelf."; added == 1 -> "${last?.let { book(it.id) }?.title} is on your shelf."; else -> "$added books are on your shelf." }
             if (added == 1) detail = last?.let { book(it.id) }
         }
+    }
+
+    // ---- books that are already on the device ----
+    val scout = Scout(app)
+    /** Whether Android lets Bookworm look through the storage; and how many books it has looked at, out of how many, while it does. */
+    var storage by mutableStateOf(false); private set
+    var gathering by mutableStateOf<Pair<Int, Int>?>(null); private set
+    private var round: Job? = null
+    /** Brings in the books on the device that are not here yet. [told] says so too when there are none. */
+    fun gather(told: Boolean = false) {
+        storage = scout.allowed(); if (!storage || !memory.settings.gather || round?.isActive == true) return
+        round = viewModelScope.launch { try {
+            val found = withContext(Dispatchers.IO) { scout.find() }; val fresh = ArrayList<Book>(); var full = false
+            if (found.isNotEmpty()) { Journal.note("Found ${found.size} book files on the device"); gathering = 0 to found.size }
+            for ((i, part) in found.chunked(6).withIndex()) {
+                val (got, done) = withContext(Dispatchers.IO) { val got = ArrayList<Book>(); val done = ArrayList<java.io.File>()
+                    for (f in part) { if (!scout.fits(f)) { full = true; break }
+                        try { if (!scout.isPdf(f)) { val b = f.inputStream().use { importer.import(it, f.name) }; if (memory.imported.any { it.id == b.id }) Unit else if (b.format !in Scout.BOOKS || scout.isGone(b.id)) importer.delete(b) else if (got.none { it.id == b.id }) got += b } }
+                        catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.trouble("A book on the device", e) } catch (e: OutOfMemoryError) { Journal.trouble("A book on the device", e) }
+                        done += f }
+                    got to done }
+                val new = got.filter { b -> memory.imported.none { it.id == b.id } }
+                if (new.isNotEmpty()) { change { it.copy(imported = new.reversed() + it.imported) }; fresh += new; for (b in new) if (b.format == Format.CBZ) withContext(Dispatchers.IO) { try { java.util.zip.ZipFile(b.filePath!!).use(Comics::info) } catch (_: java.io.IOException) { null } }?.let { f -> learn(b, f) } }
+                withContext(Dispatchers.IO) { scout.looked(done) }; gathering = minOf((i + 1) * 6, found.size) to found.size; if (full || !memory.settings.gather) break
+            }
+            gathering = null; val l = fresh.mapNotNull { book(it.id) }
+            if (l.isNotEmpty()) { if (memory.settings.lookUp) lookUp(l, true); if (memory.settings.sort) sort(l, true) else l.forEach { look(it) } }
+            val n = if (fresh.size == 1) "1 book from this device is" else "${fresh.size} books from this device are"
+            if (full) message = if (fresh.isEmpty()) "There is not enough free space to add the books on this device." else "$n on your shelf. There is no space for the rest." else if (fresh.isNotEmpty()) message = "$n on your shelf." else if (told) message = "No new books on this device."
+        } finally { gathering = null } }
     }
 
     // ---- reading ----
