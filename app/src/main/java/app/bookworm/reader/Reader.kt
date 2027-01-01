@@ -59,19 +59,22 @@ private class Shown(val pages: Pages) {
     operator fun get(i: Int) = ready[i]
 }
 
+/** Whether two pages fit side by side. */
+internal fun both(width: Dp, height: Dp) = width > height && width >= 560.dp || minOf(width, height) >= 600.dp
+
 /** How the pages of a book are set on a screen of this size. */
 @Composable
 fun pageStyle(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: Dp): PageStyle {
-    val dens = LocalDensity.current; val set = model.memory.settings; val two = width > height && width >= 560.dp || minOf(width, height) >= 600.dp
+    val dens = LocalDensity.current; val set = model.memory.settings; val two = both(width, height) && !set.single
     val W = with(dens) { width.roundToPx() }; val H = with(dens) { height.roundToPx() }
-    return PageStyle(if (two) W / 2 else W, H, dens.density, with(dens) { size(set).toInt().sp.toPx() }, set.darkPages, two, with(dens) { top.roundToPx() }, with(dens) { bottom.roundToPx() }, book.rtl, set.hand, Papers.tone(set), (if (set.darkPages) set.inkDark else set.ink) ?: 0, set.strong, set.lead, set.margin, set.trim && book.format == app.bookworm.data.Format.PDF && !book.comic)
+    return PageStyle(if (two) W / 2 else W, H, dens.density, with(dens) { size(set).toInt().sp.toPx() }, set.darkPages, two, with(dens) { top.roundToPx() }, with(dens) { bottom.roundToPx() }, book.rtl, set.hand, Papers.tone(set), (if (set.darkPages) set.inkDark else set.ink) ?: 0, set.strong, set.lead, set.margin, set.trim && (book.format == app.bookworm.data.Format.PDF || book.comic), set.type)
 }
 
 @Composable
 fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: Dp, backdrop: Backdrop, onCovering: (Boolean) -> Unit) {
     val dens = LocalDensity.current; val context = LocalContext.current; val scope = rememberCoroutineScope(); val set = model.memory.settings
     // two pages on tablets and on anything held sideways, one on an upright phone
-    val two = width > height && width >= 560.dp || minOf(width, height) >= 600.dp
+    val both = both(width, height); val two = both && !set.single
     // everything is worked out for a book that opens from the left; one that opens from the right is handled as in a mirror
     val rtl = book.rtl
     val W = with(dens) { width.roundToPx() }; val H = with(dens) { height.roundToPx() }; val pw = if (two) W / 2 else W
@@ -203,6 +206,9 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     fun close() { if (open.isRunning && open.targetValue == 0f) return; finishNow(); controls = false; onCovering(false); back = model.standing[book.id]?.invoke()?.takeIf { it.width > 20 && it.height > 20 }; home = back != null; if (home) model.away = true; scope.launch { open.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)); model.closeBook() } }
     BackHandler { if (asking) asking = false else if (pick != null) drop() else if (controls && part.isNotEmpty()) part = "" else if (controls) controls = false else close() }
 
+    // the volume buttons turn the pages, unless somebody is reading aloud
+    val leaf = rememberUpdatedState { on: Boolean -> if (!set.keys || alone() || model.stage || open.value < 1f || pick != null) false else { step(on); true } }; DisposableEffect(Unit) { val f = { on: Boolean -> leaf.value(on) }; model.leaf = f; onDispose { if (model.leaf === f) model.leaf = null } }
+
     // time only counts while the app is in front and pages are being turned
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { delay(10_000); if (shown != null && !alone() && android.os.SystemClock.elapsedRealtime() - touched < 300_000) model.readFor(book, 10) } } }
@@ -211,8 +217,12 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
     // first half: the closed book comes to the reader; second half: the cover swings open
     val fly = (k / .40f).coerceIn(0f, 1f); val swing = ((k - .40f) / .60f).coerceIn(0f, 1f)
     val from = back.takeIf { home } ?: model.cameFrom ?: Rect(Offset(W * .5f - 60f, H * .5f - 90f), Size(120f, 180f))
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(tone, alpha = swing) }) {
-        Box(Modifier.fillMaxSize().backdrop(backdrop).semantics {
+    // while there are bars above and below, the page stands between them, and beside a sheet that is open
+    val apart by androidx.compose.animation.core.animateFloatAsState(if (controls && failed == null && !comic) 1f else 0f, androidx.compose.animation.core.spring(1f, 420f), label = "apart"); val aside by androidx.compose.animation.core.animateFloatAsState(if (both && controls && part.isNotEmpty() && !comic) 1f else 0f, androidx.compose.animation.core.spring(1f, 420f), label = "aside"); val room = LocalLook.current.at(if (set.darkPages || comic) 1f else 0f); val wall = room.wall
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(tone, alpha = swing); if (apart > 0f) drawRect(wall, alpha = minOf(1f, apart * 3)) }) {
+        if (controls && !comic) Box(Modifier.fillMaxSize().tap("Put the buttons away") { controls = false })
+        val card = with(dens) { val t = (top + 68.dp).toPx(); val b = (bottom + if (both) 66.dp else 88.dp).toPx(); val side = (if (both) 24.dp else 12.dp).toPx(); Rect(side, t, W - side - aside * 368.dp.toPx(), H - b) }; val small = minOf(card.width / W, card.height / H)
+        Box(Modifier.fillMaxSize().graphicsLayer { if (apart > 0f) { val z = 1 + (small - 1) * apart; scaleX = z; scaleY = z; translationX = (card.center.x - W / 2f) * apart; translationY = (card.center.y - H / 2f) * apart; shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp * apart); clip = true; shadowElevation = 10.dp.toPx() * apart; ambientShadowColor = room.shadow; spotShadowColor = room.shadow } }.backdrop(backdrop).semantics {
             val p = shown?.pages
             if (p != null) { contentDescription = "Page ${at + 1} of ${p.count}. " + (at..last(at)).joinToString(" ") { p.textOf(it) }
                 customActions = listOf(CustomAccessibilityAction("Next page") { step(true); true }, CustomAccessibilityAction("Previous page") { step(false); true }, CustomAccessibilityAction("Reading controls") { controls = true; true }) }
@@ -324,14 +334,15 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
         }
         if (long && k >= 1f) (shown?.pages as? ComicPages)?.let { p -> Box(Modifier.fillMaxSize().background(tone).backdrop(backdrop)) { Strip(p, at, width, height, if (telling && set.lit) said?.boxes.orEmpty() else emptyList(), lineNow, set.follow && !strayed, set.darkPages, { i -> finishNow(); if (alone()) strayed = true; val to = if (two) i / 2 * 2 else i; settle(to, to == at + stepBy) }) { if (aloud()) touchedAloud() else controls = !controls; touched = android.os.SystemClock.elapsedRealtime() } } }
         // the light of the lamp by which the book is read
-        if (set.warm > 0f) Canvas(Modifier.fillMaxSize()) { drawRect(lerp(Color.White, Color(0xFFFFC68A), set.warm), alpha = swing, blendMode = BlendMode.Multiply) }
+        val warm = warmth(set); if (set.ruler && !comic && swing >= 1f && !controls) CompositionLocalProvider(LocalLook provides LocalLook.current.at(if (set.darkPages) 1f else 0f)) { Ruler(with(dens) { style.textPx.toDp() } * 1.3f * set.lead) }
+        if (warm > 0f) Canvas(Modifier.fillMaxSize()) { drawRect(lerp(Color.White, Color(0xFFFFC68A), warm), alpha = swing, blendMode = BlendMode.Multiply) }
         val dusk = Papers.dusk(set.glow); if (dusk > 0f) Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black, alpha = dusk * swing) }
         Brightness(set.glow)
         if (glass.hint > 0) Words("Text size ${glass.hint}", 20.sp, Modifier.align(Alignment.Center).sheet(24.dp, depth = 22.dp, blur = 4.dp).padding(horizontal = 24.dp, vertical = 14.dp), weight = FontWeight.SemiBold)
         if (slow && failed == null && k < .5f) Words("Opening…", 17.sp, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 108.dp).sheet(22.dp, depth = 22.dp, blur = 3.dp).padding(horizontal = 20.dp, vertical = 10.dp), weight = FontWeight.SemiBold)
         failed?.let { Column(Modifier.fillMaxSize().background(LocalLook.current.solid).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) { Words(it, 18.sp, align = TextAlign.Center); Spacer(Modifier.height(20.dp)); MainButton("Back to the library") { model.closeBook() } } }
 
-        CompositionLocalProvider(LocalBackdrop provides backdrop, LocalLook provides LocalLook.current.at(if (set.darkPages) 1f else 0f)) {
+        CompositionLocalProvider(LocalBackdrop provides backdrop, LocalLook provides LocalLook.current.at(if (set.darkPages || comic) 1f else 0f)) {
             // ---- the held word ----
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current; val now = pick.takeIf { !picking }; var kept by remember { mutableStateOf(now) }; var keptAsked by remember { mutableStateOf(asked) }; if (now != null) { kept = now; keptAsked = asked }
             AnimatedVisibility(now != null, Modifier.fillMaxSize(), fadeIn(tween(90)), fadeOut(tween(150))) {
@@ -340,60 +351,58 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                         { pen -> model.highlight(book, app.bookworm.data.Highlight(w.old?.from ?: w.from, w.old?.to ?: w.to, pen, w.text, java.time.LocalDate.now().toEpochDay())); drop() }, { w.old?.let { model.unlight(book.id, it) }; drop() },
                         { clip.setText(androidx.compose.ui.text.AnnotatedString(w.text)); if (android.os.Build.VERSION.SDK_INT < 33) model.message = "Copied."; drop() }, ::drop) { drop(); strayed = false; shown?.pages?.let { p -> if (w.from >= 0) tell.start(book, w.from, null, app.bookworm.voice.Aim.Word) else tell.start(book, p.positionOf(w.page), w.spot.coerceAtLeast(0), app.bookworm.voice.Aim.Word) } } } }
             }
-            AnimatedVisibility(controls && failed == null, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
-                Row(Modifier.padding(top = top + 10.dp, start = 14.dp, end = 14.dp).widthIn(max = 820.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    val shut = @Composable { RoundButton(if (rtl) Icons.ahead else Icons.back, "Close the book") { close() } }
-                    if (!rtl) shut()
-                    val name = @Composable {
-                    Box(Modifier.weight(1f).height(48.dp).sheet(24.dp, depth = 22.dp, blur = 3.dp).padding(horizontal = 18.dp), Alignment.Center) { Words(book.title, 16.sp, weight = FontWeight.SemiBold, lines = 1) }
-                    }
-                    if (!rtl) name()
-                    val marks = model.memory.marks[book.id].orEmpty(); val p = shown?.pages; val here = p?.positionOf(at) ?: 0; val end = p?.let { if (last(at) + 1 < it.count) it.positionOf(last(at) + 1) else Int.MAX_VALUE } ?: 0
-                    val on = marks.firstOrNull { it in here until end }
-                    RoundButton(Icons.mark, if (on != null) "Remove bookmark" else "Bookmark this page", fill = on != null, color = if (on != null) LocalLook.current.bar1 else LocalLook.current.text) { model.mark(book, on ?: here) }
-                    if (rtl) { name(); shut() }
-                }
-            }
-            AnimatedVisibility(controls && failed == null, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
-                Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = bottom + 14.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = (if (part == "Look") (height - top - bottom) * .5f else height - top - bottom - 92.dp).coerceAtLeast(200.dp)).sheet(30.dp, LocalLook.current.panel, blur = 9.dp, depth = 40.dp).pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } }.solid().verticalScroll(key(part) { rememberScrollState() }).padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.spacedBy(6.dp)) {
-                    if (part == "Look") { LookPanel(model, book.takeIf { comic }, shown?.pages is DrawnPages, book.format == app.bookworm.data.Format.PDF && !comic, glass, { shown?.pages?.let { p -> (p as? DrawnPages)?.wide(at, two) } }) { part = "" }; return@Column }
-                    shown?.pages?.let { p ->
-                        PageSlider(at, p.count, rtl) { n -> finishNow(); settle(if (two) n / 2 * 2 else n, false) }
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Words("Page ${at + 1} of ${p.count}", 15.sp, weight = FontWeight.Medium)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                            val after = model.memory.marks[book.id].orEmpty().sorted().let { m -> m.firstOrNull { p.pageAt(it) > last(at) } ?: m.firstOrNull() }
-                            if (after != null) Box(Modifier.heightIn(min = 48.dp).tap("Go to a bookmark") { finishNow(); settle(p.pageAt(after).let { if (two) it / 2 * 2 else it }, false) }.padding(horizontal = 6.dp), Alignment.Center) { Words("Next bookmark", 15.sp, weight = FontWeight.SemiBold, color = LocalLook.current.bar1) }
-                            Flat("Go to page") { asking = true }
-                            }
+            // ---- everything there is to press: a bar above, a bar below, and one sheet at a time ----
+            val look = LocalLook.current; val side = if (both) 24.dp else 14.dp; val mine = telling && tell.need == null; val rest = Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
+            fun hear(f: (Pages) -> Unit) { shown?.pages?.let { p -> finishNow(); controls = false; strayed = false; f(p); model.show(book) } }
+            fun from() = hear { p -> model.listen(book, p.positionOf(at), if (last(at) + 1 < p.count) p.positionOf(last(at) + 1) else Int.MAX_VALUE) }
+            // the narrator may have stopped on another page
+            val stop = model.memory.heard[book.id]?.let { h -> shown?.pages?.pageAt(h) }?.takeIf { it !in at..last(at) }
+            val listen = { if (mine && !comic) { controls = false; model.stage = true } else if (mine) part = "" else if (stop != null) part = if (part == "Listen") "" else "Listen" else from() }
+            AnimatedVisibility(controls && failed == null, Modifier.align(Alignment.TopCenter), fadeIn(tween(160)), fadeOut(tween(160))) {
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    Row(Modifier.fillMaxWidth().background(look.wall).then(rest).padding(top = top + 8.dp, bottom = 8.dp, start = side, end = side), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        RoundButton(if (rtl) Icons.ahead else Icons.back, "Close the book") { close() }
+                        val p = shown?.pages; val name = if (comic) "" else p?.nameOf(if (two && at + 1 < p.count) at + 1 else at).orEmpty().takeIf { !it.equals(book.title, true) }.orEmpty()
+                        Column(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Words(name.ifEmpty { book.title }, 16.sp, weight = FontWeight.Bold, lines = 1, align = TextAlign.Center)
+                            val under = if (comic && p != null) "Page ${at + 1} of ${p.count}" else if (name.isNotEmpty()) book.title else book.author; if (under.isNotEmpty() && (both || comic)) Words(under, 14.sp, color = look.soft, lines = 1, align = TextAlign.Center)
                         }
-                    }
-                    val page = @Composable { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (shown?.pages is TextPages) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Words("Text size", 16.sp, weight = FontWeight.Medium)
-                        val look = LocalLook.current
-                        GooRow(listOf(Drop("Smaller text", look.side, Color.White, 54.dp, 44.dp, text = "A", size = 15) { model.settings { it.copy(points = ((if (it.points > 0) it.points else TEXT[it.textSize]) - 2).coerceAtLeast(12)) } }, Drop("Larger text", look.side, Color.White, 54.dp, 44.dp, text = "A", size = 23) { model.settings { it.copy(points = ((if (it.points > 0) it.points else TEXT[it.textSize]) + 2).coerceAtMost(48)) } }))
-                    }
-                    Flat(if (shown?.pages is DrawnPages) "Zoom, light and colours" else "Letters, light and colours", Modifier.fillMaxWidth(), Icons.look, radius = 24.dp) { part = "Look" }
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words("Page colour", 16.sp, weight = FontWeight.Medium); NightSwitch(set.darkPages, "Dark pages") { on -> model.settings { it.copy(darkPages = on) } } }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).tap(if (set.sound) "Turn paper sound off" else "Turn paper sound on") { model.settings { it.copy(sound = !it.sound) }; if (!set.sound) { sound.on = true; sound.land(.9f) } }, Arrangement.SpaceBetween, Alignment.CenterVertically) { Words("Paper sound", 16.sp, weight = FontWeight.Medium); Words(if (set.sound) "On" else "Off", 16.sp, weight = FontWeight.SemiBold, color = LocalLook.current.bar1) }
-                    } }
-                    if (telling && tell.need == null) ListenPanel(model, book, if (comic) null else ({ controls = false; model.stage = true }), page)
-                    else {
-                        fun from(f: (Pages) -> Unit) { shown?.pages?.let { p -> finishNow(); controls = false; strayed = false; f(p); model.show(book) } }
-                        val here = { from { p -> model.listen(book, p.positionOf(at), if (last(at) + 1 < p.count) p.positionOf(last(at) + 1) else Int.MAX_VALUE) } }
-                        // the narrator may have stopped on another page
-                        val stop = model.memory.heard[book.id]?.let { h -> shown?.pages?.pageAt(h) }?.takeIf { it !in at..last(at) }
-                        if (stop == null) MainButton("Listen", Modifier.fillMaxWidth(), Icons.speak) { here() }
-                        else { MainButton("Listen on from page ${stop + 1}", Modifier.fillMaxWidth(), Icons.speak) { from { model.goOn(book) } }; Flat("Listen from this page", Modifier.fillMaxWidth(), radius = 24.dp) { here() } }
-                        page()
+                        val marks = model.memory.marks[book.id].orEmpty(); val here = p?.positionOf(at) ?: 0; val end = p?.let { if (last(at) + 1 < it.count) it.positionOf(last(at) + 1) else Int.MAX_VALUE } ?: 0; val on = marks.firstOrNull { it in here until end }
+                        RoundButton(Icons.mark, if (on != null) "Remove bookmark" else "Bookmark this page", fill = on != null, color = if (on != null) look.bar1 else look.text) { model.mark(book, on ?: here) }
+                        if (both || comic) RoundButton(Icons.ears, "Listen", tone = if (mine || part == "Listen") look.chipOn else null) { listen() }
+                        RoundButton(Icons.letters, "Reading view", tone = if (part == "Look") look.chipOn else null) { part = if (part == "Look") "" else "Look" }
                     }
                 }
             }
+            val p = shown?.pages; val count = p?.count ?: 1; fun put(n: Int) { finishNow(); if (mine) strayed = true; settle(if (two) n / 2 * 2 else n, false) }
+            val sheets: @Composable ColumnScope.() -> Unit = {
+                if (part == "Look") LookPanel(model, book, drawn(), glass, both, { (p as? DrawnPages)?.wide(at, two) }, { asking = true }, model.memory.marks[book.id].orEmpty().sorted().takeIf { it.isNotEmpty() && p != null }?.let { m -> { put(p!!.pageAt(m.firstOrNull { p.pageAt(it) > last(at) } ?: m.first())) } }) { part = "" }
+                else if (part == "Listen" && p != null) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Heading("Listen", 21.sp, Modifier.weight(1f), color = look.text); RoundButton(Icons.close, "Close", tone = look.chip) { part = "" } }
+                    MainButton("Listen on from page ${(stop ?: at) + 1}", Modifier.fillMaxWidth(), Icons.ears) { part = ""; hear { model.goOn(book) } }; Flat("Listen from this page", Modifier.fillMaxWidth().height(54.dp), radius = 27.dp) { part = ""; from() }
+                }
+            }
+            // what stands at the foot
+            AnimatedVisibility(controls && failed == null && (both || part.isEmpty()), Modifier.align(Alignment.BottomCenter), fadeIn(tween(160)), fadeOut(tween(160))) {
+                if (comic) Column(Modifier.padding(start = side, end = side, bottom = bottom + 14.dp).widthIn(max = 1160.dp).fillMaxWidth().heightIn(max = (height - top - bottom - 92.dp).coerceAtLeast(200.dp)).sheet(28.dp, look.panel, blur = 9.dp, depth = 36.dp).then(rest).solid().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { RoundButton(Icons.back, if (rtl) "Next" else "Previous", tone = look.chip) { step(rtl) }; Box(Modifier.weight(1f)) { PageSlider(at, count, rtl) { put(it) } }; RoundButton(Icons.ahead, if (rtl) "Previous" else "Next", tone = look.chip) { step(!rtl) } }
+                    if (mine) ListenPanel(model, book, null) { ComicPanel(model, book, glass, width > 900.dp) } else ComicPanel(model, book, glass, width > 900.dp)
+                }
+                else Row(Modifier.fillMaxWidth().background(look.wall).then(rest).padding(start = side, end = side, top = 6.dp, bottom = bottom + 8.dp), Arrangement.spacedBy(if (both) 24.dp else 14.dp), Alignment.CenterVertically) {
+                    val where: @Composable () -> Unit = { Box(Modifier.heightIn(min = if (both) 48.dp else 26.dp).tap("Go to page") { asking = true }, Alignment.Center) { Words("Page ${at + 1} of ${"%,d".format(java.util.Locale.US, count)}", 15.sp, color = look.soft, weight = FontWeight.Medium) } }
+                    if (both) { where(); Box(Modifier.weight(1f)) { PageSlider(at, count, rtl) { put(it) } }; Words("${((last(at) + 1f) / count * 100).roundToInt()}% read", 15.sp, color = look.soft, weight = FontWeight.Medium) }
+                    else { Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { PageSlider(at, count, rtl) { put(it) }; where() }
+                        RoundButton(Icons.ears, "Listen", tone = look.bar1, color = Color.White, size = 54.dp) { listen() } }
+                }
+            }
+            // a sheet stands at the side of a large screen and comes up from the foot of a small one
+            val sheet = controls && failed == null && part.isNotEmpty(); var kept2 by remember { mutableStateOf("") }; if (part.isNotEmpty()) kept2 = part
+            if (both) AnimatedVisibility(sheet, Modifier.align(Alignment.TopEnd), fadeIn(tween(160)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(.9f, 500f)) { it / 4 }, fadeOut(tween(140))) { Column(Modifier.padding(top = top + 72.dp, end = side, bottom = bottom + 74.dp).width(344.dp).sheet(28.dp, look.panel, blur = 9.dp, depth = 36.dp).then(rest).solid().verticalScroll(key(part) { rememberScrollState() }).padding(20.dp), Arrangement.spacedBy(12.dp), content = sheets) }
+            else AnimatedVisibility(sheet, Modifier.align(Alignment.BottomCenter), fadeIn(tween(160)) + slideInVertically(androidx.compose.animation.core.spring(.9f, 500f)) { it / 3 }, fadeOut(tween(140)) + slideOutVertically { it / 3 }) { Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = (height - top) * .60f).sheet(28.dp, look.panel, blur = 9.dp, depth = 36.dp).then(rest).solid().verticalScroll(key(part) { rememberScrollState() }).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottom + 16.dp), Arrangement.spacedBy(12.dp), content = sheets) }
             if (asking) shown?.pages?.let { p -> GoTo(at + 1, p.count, { asking = false }) { n -> asking = false; controls = false; strayed = true; finishNow(); settle((n - 1).let { if (two) it / 2 * 2 else it }, false) } }
             // ---- the voice, while the page is read ----
-            AnimatedVisibility(telling && tell.need == null && !controls && !model.stage && open.value >= 1f && failed == null && (!comic || peek > 0 || strayed || tell.waiting || !tell.playing), Modifier.align(Alignment.BottomCenter), slideInVertically { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
-                MiniPlayer(model, book, Modifier.padding(start = 12.dp, end = 12.dp, bottom = bottom + 3.dp), true, if (strayed) "Go to where the voice is" else null, { strayed = false; tell.now?.let { s -> shown?.pages?.let { goTo(it.pageOf(s)) } } }) { if (comic) { peek = 0; controls = true } else model.stage = true }
+            AnimatedVisibility(telling && tell.need == null && !(controls && comic) && !model.stage && open.value >= 1f && failed == null && part.isEmpty() && (!comic || peek > 0 || strayed || tell.waiting || !tell.playing), Modifier.align(Alignment.BottomCenter), slideInVertically { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
+                MiniPlayer(model, book, Modifier.padding(start = 12.dp, end = 12.dp, bottom = bottom + if (controls) (if (both) 70.dp else 88.dp) else 3.dp), true, if (strayed) "Go to where the voice is" else null, { strayed = false; tell.now?.let { s -> shown?.pages?.let { goTo(it.pageOf(s)) } } }) { if (comic) { peek = 0; controls = true } else model.stage = true }
             }
             if (telling && !model.stage) NeedCard(model, height - top - bottom) { tell.stop() }
         }

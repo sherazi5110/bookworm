@@ -70,6 +70,7 @@ data class Settings(
     val goal: Int = 0, val today: Boolean = true, val quiet: Boolean = false, // minutes a day, 0 for the next award; the card in the library; no award messages while reading
     val menus: Int = 0, val contrast: Boolean = false, val calm: Boolean = false, val hidden: Boolean = false, // larger menus; darker words; less movement; nothing to be seen among the recent apps
     val unwon: Boolean = true, val tell: Boolean = true, // awards not won yet are on show; a message for each new one
+    val type: Int = 0, val single: Boolean = false, val ruler: Boolean = false, // the letters of books: with serifs (0), without (1), and the easiest to tell apart (2); one page where two would fit; a band that shows the line being read
     val keys: Boolean = false, val sunset: Boolean = false, // the volume buttons turn pages; warmer light in the evening
 )
 

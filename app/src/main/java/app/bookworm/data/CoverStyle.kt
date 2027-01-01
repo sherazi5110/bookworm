@@ -18,12 +18,13 @@ data class CoverStyle(
     val titleX: Float = .5f, val sideY: Float = .5f, // where the title stands across the cover, and along the spine
     val sideTop: String? = null, val sideLow: String? = null, val sideBack: String? = null, val sideArt: Float = 1f, val sideArtInk: Int? = null, // designs on the spine: above the title, below it and behind it
     val sideTitle: String? = null, val sideNote: String? = null, val sideWay: Int = 0, // the spine's own words ("" for none), a second line such as the author, and which way they run: 0 as the language does, 1 down, 2 up, 3 across
-    val faceArt: String? = null, val faceBand: String? = null, val faceSize: Float = 1f, val faceInk: Int? = null, val faceDepth: Float = .4f, // designs on the front: all over it, and in a band at its head and foot
+    val faceArt: String? = null, val faceBand: String? = null, val faceSize: Float = 1f, val faceInk: Int? = null, val faceDepth: Float = .4f, val tint: Float = 0f, // designs on the front: all over it, and in a band at its head and foot
 ) {
     /** Whether the title is lettered on the front. A picture usually has it already, so there it waits until the reader changes something about it. */
     fun titled(picture: Boolean) = showTitle && (!picture || title != null || font != null || ink != null || titleSize != 1f || titleX != .5f || titleY != 0f)
 
     fun json(): JSONObject = JSONObject().apply {
+        put("tint", tint.toDouble())
         putOpt("sideTitle", sideTitle); putOpt("sideNote", sideNote); put("sideWay", sideWay); putOpt("faceArt", faceArt); putOpt("faceBand", faceBand); put("faceSize", faceSize.toDouble()); putOpt("faceInk", faceInk); put("faceDepth", faceDepth.toDouble())
         putOpt("photo", photo); put("titleX", titleX.toDouble()); put("sideY", sideY.toDouble()); putOpt("sideTop", sideTop); putOpt("sideLow", sideLow); putOpt("sideBack", sideBack); put("sideArt", sideArt.toDouble()); putOpt("sideArtInk", sideArtInk); putOpt("binding", binding); put("grain", grain.toDouble()); put("strength", strength.toDouble()); putOpt("wear", wear?.toDouble()); putOpt("color", color); put("drawing", drawing)
         putOpt("title", title); putOpt("font", font); put("titleSize", titleSize.toDouble()); put("titleY", titleY.toDouble()); putOpt("ink", ink); put("showTitle", showTitle)
@@ -41,7 +42,7 @@ data class CoverStyle(
                 s("title"), s("font"), f("titleSize", 1f), f("titleY", 0f), i("ink"), o.optBoolean("showTitle", true), s("sideFont"), f("sideSize", 1f), i("sideInk"), o.optString("bands", "none").let { if (it == "lines") "none" else it }  /* lines used to be on every spine */, o.optInt("corner", -1), f("cornerSize", .17f),
                 (o.optJSONArray("extras") ?: JSONArray()).objects().map { e -> Extra(e.getString("kind"), e.getDouble("x").toFloat(), e.getDouble("y").toFloat(), e.getDouble("size").toFloat(), e.getDouble("turn").toFloat(), if (e.has("color")) e.getInt("color") else null) },
                 s("photo"), f("titleX", .5f), f("sideY", .5f), s("sideTop"), s("sideLow"), s("sideBack"), f("sideArt", 1f), i("sideArtInk"),
-                s("sideTitle"), s("sideNote"), o.optInt("sideWay", 0), s("faceArt"), s("faceBand"), f("faceSize", 1f), i("faceInk"), f("faceDepth", .4f),
+                s("sideTitle"), s("sideNote"), o.optInt("sideWay", 0), s("faceArt"), s("faceBand"), f("faceSize", 1f), i("faceInk"), f("faceDepth", .4f), f("tint", 0f),
             )
         }
     }

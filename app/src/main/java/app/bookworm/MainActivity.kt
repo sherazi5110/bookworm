@@ -31,6 +31,14 @@ class MainActivity : ComponentActivity() {
         setContent { App(model, (application as BookwormApp).pictures, ::bars) }
     }
 
+    /** The volume buttons turn the pages of an open book, if the reader wants that. */
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        val on = when (e.keyCode) { android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> true; android.view.KeyEvent.KEYCODE_VOLUME_UP -> false; else -> return super.dispatchKeyEvent(e) }
+        if (e.action == android.view.KeyEvent.ACTION_DOWN) turned = if (e.repeatCount > 0) turned else model.leaf?.invoke(on) == true
+        return turned || super.dispatchKeyEvent(e)
+    }
+    private var turned = false
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
     override fun onStop() { super.onStop(); model.saveNow(); smooth() }
 

@@ -62,14 +62,17 @@ fun Studio(model: AppModel, book: Book, wide: Boolean, width: Dp, height: Dp, to
     var s by remember { mutableStateOf(book.style ?: CoverStyle()) }; var tab by remember { mutableIntStateOf(0) }; var chosen by remember { mutableIntStateOf(-1) }; val look = LocalLook.current; val scope = rememberCoroutineScope()
     var leave by remember { mutableStateOf(false) }; val changed = s != (book.style ?: CoverStyle()); val quit = { if (changed) leave = true else model.editing = null }
     BackHandler { if (leave) leave = false else quit() }
-    val tabs = listOf("Picture", "Texture", "Colour", "Title", "Spine", "Patterns", "Corners", "Elements")
+    // four kinds of change; the longer ones have parts
+    val kinds = listOf("Picture" to listOf(0 to "Picture", 1 to "Texture"), "Colour" to listOf(2 to "Colour"), "Words" to listOf(3 to "Front", 4 to "Spine"), "Details" to listOf(5 to "Patterns", 6 to "Corners", 7 to "Elements")); val kind0 = kinds.indexOfFirst { k -> k.second.any { it.first == tab } }; val drawnOn = s.drawing && (s.photo != null || book.coverPath != null)
     val preview: @Composable (Modifier) -> Unit = { mod ->
         BoxWithConstraints(mod, Alignment.Center) {
             val dens = LocalDensity.current; val shade = remember { Shade() }; val ratio = book.widthMm.toFloat() / book.heightMm; val thick = (book.thicknessMm / book.heightMm).coerceIn(.09f, .3f)
-            val h = minOf(maxHeight - 36.dp, (maxWidth - 60.dp) / (ratio + thick)); val w = h * ratio; val t = h * thick; val hp = with(dens) { h.roundToPx() }; val wp = with(dens) { w.roundToPx() }; val tp = with(dens) { t.roundToPx() }
+            val h = minOf(maxHeight - 52.dp, (maxWidth - 90.dp) / (ratio + thick)); val w = h * ratio; val t = h * thick; val hp = with(dens) { h.roundToPx() }; val wp = with(dens) { w.roundToPx() }; val tp = with(dens) { t.roundToPx() }
             val pictures = LocalPictures.current; var front by remember { mutableStateOf<Bitmap?>(null) }; var side by remember { mutableStateOf<Bitmap?>(null) }
             // always draw the newest change and skip any that were overtaken
             LaunchedEffect(hp) { snapshotFlow { s }.conflate().collect { now -> withContext(Dispatchers.Default) { val f = pictures.cover(book, wp, hp, 0, now); val b = pictures.cover(book, wp, hp, tp, now); f to b }.let { front = it.first; side = it.second } } }
+            val sp = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+            Canvas(Modifier.padding(horizontal = 20.dp).fillMaxWidth().offset(y = h / 2 + 15.dp).requiredHeight(150.dp).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }) { thinShelf(60.dp.toPx(), density, look, sp, size.width / density, 0f, 88f) }
             CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (book.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 val face = Modifier.drawBehind { shade.cast(this, size, 4f, look.shadow.copy(alpha = .6f), 18.dp, 30.dp, (-5).dp); shade.cast(this, size, 4f, Color.Black.copy(alpha = .3f), 3.dp, 6.dp, 0.dp) }
                 val slide = Modifier.pointerInput(tab) { if (tab == 3 || tab == 4) detectDragGestures { c, by -> c.consume(); s = s.copy(sideY = (s.sideY + by.y / (size.height * .42f)).coerceIn(0f, 1f)) } }
@@ -93,9 +96,11 @@ fun Studio(model: AppModel, book: Book, wide: Boolean, width: Dp, height: Dp, to
         }
     }
     val controls: @Composable (Modifier) -> Unit = { mod ->
-        Column(mod.sheet(30.dp, look.panel, blur = 5.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(30.dp))) {
-            Chips(tabs, tab, Modifier.padding(top = 8.dp), 18.dp) { tab = it }
-            Column(Modifier.weight(1f).verticalScroll(remember(tab) { androidx.compose.foundation.ScrollState(0) }).padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 26.dp), Arrangement.spacedBy(14.dp)) {
+        val round = if (wide) androidx.compose.foundation.shape.RoundedCornerShape(28.dp) else androidx.compose.foundation.shape.RoundedCornerShape(28.dp, 28.dp, 0.dp, 0.dp)
+        Column(mod.sheet(28.dp, look.panel, blur = 5.dp).clip(round)) {
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp)) { kinds.forEachIndexed { i, (n, parts) -> Flat(n, Modifier.weight(1f).semantics { selected = i == kind0 }, main = i == kind0, pad = 4.dp) { if (i != kind0) tab = parts[0].first } } }
+            kinds[kind0].second.takeIf { it.size > 1 }?.let { parts -> Segments(parts.map { it.second }, parts.indexOfFirst { it.first == tab }, Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth()) { tab = parts[it].first } }
+            Column(Modifier.weight(1f).verticalScroll(remember(tab) { androidx.compose.foundation.ScrollState(0) }).padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 26.dp + if (wide) 0.dp else bottom), Arrangement.spacedBy(14.dp)) {
                 when (tab) {
                     0 -> {
                         val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) scope.launch { model.addPicture(u)?.let { s = s.copy(photo = it, drawing = true) } } }
@@ -117,8 +122,9 @@ fun Studio(model: AppModel, book: Book, wide: Boolean, width: Dp, height: Dp, to
                         }
                     }
                     2 -> {
-                        Swatches("Cover colour", DYES, s.color, "As it came") { s = s.copy(color = it) }
-                        Mixer(s.color ?: book.color) { s = s.copy(color = it) }
+                        Swatches("Cover colour", DYES, s.color, "As it came") { s = s.copy(color = it, tint = if (it == null) 0f else if (drawnOn && s.tint == 0f) .7f else s.tint) }
+                        if (drawnOn && s.color != null) Dial("Strength", s.tint, 0f..1f, { if (it < .02f) "Only the spine" else "${(it * 100).roundToInt()}%" }) { s = s.copy(tint = if (it < .02f) 0f else it) }
+                        Mixer(s.color ?: book.color) { s = s.copy(color = it, tint = if (drawnOn && s.tint == 0f && s.color == null) .7f else s.tint) }
                     }
                     3 -> {
                         val pic = s.drawing && (s.photo != null || book.coverPath != null); val seen = s.titled(pic)
@@ -179,15 +185,15 @@ fun Studio(model: AppModel, book: Book, wide: Boolean, width: Dp, height: Dp, to
             }
         }
     }
-    Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom).imePadding()) {
+    Box(Modifier.fillMaxSize().padding(top = top, bottom = if (wide) bottom else 0.dp).imePadding()) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) 26.dp else 14.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                RoundButton(Icons.close, "Close the editor") { quit() }; Heading("Edit cover", if (wide) 28.sp else 22.sp, Modifier.weight(1f), lines = 1)
-                if (s != CoverStyle()) GlassButton("Reset") { s = CoverStyle(); chosen = -1 }
+                RoundButton(Icons.back, "Close the editor") { quit() }; Heading("Edit cover", if (wide) 28.sp else 22.sp, Modifier.weight(1f), lines = 1)
+                if (s != CoverStyle()) { val over = { s = CoverStyle(); chosen = -1 }; if (wide) GlassButton("Start over", onClick = over) else RoundButton(Icons.undo, "Start over", onClick = over) }
                 MainButton("Save") { model.dress(book, s); model.editing = null }
             }
             if (wide) Row(Modifier.weight(1f)) { preview(Modifier.weight(.5f).fillMaxHeight()); controls(Modifier.weight(.5f).fillMaxHeight().padding(end = 26.dp, bottom = 20.dp)) }
-            else { preview(Modifier.fillMaxWidth().weight(.42f)); controls(Modifier.fillMaxWidth().weight(.58f).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) }
+            else { preview(Modifier.fillMaxWidth().weight(.42f)); controls(Modifier.fillMaxWidth().weight(.58f)) }
         }
         if (leave) Box(Modifier.fillMaxSize().background(look.scrim).tap("Keep editing") { leave = false }, Alignment.Center) {
             Column(Modifier.padding(24.dp).widthIn(max = 400.dp).sheet(32.dp, look.panel, blur = 6.dp, depth = 46.dp).solid().padding(26.dp), Arrangement.spacedBy(16.dp)) { Heading("Save this cover?", 24.sp); FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { MainButton("Save") { model.dress(book, s); model.editing = null }; Flat("Discard", Modifier.height(54.dp), radius = 27.dp) { model.editing = null } } }
@@ -254,8 +260,7 @@ private fun <T> Choice(title: String, options: List<Pair<T, String>>, now: T, on
 private fun Swatches(title: String, colors: List<Int>, now: Int?, none: String, onPick: (Int?) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     val look = LocalLook.current; Label(title); Chips(listOf(none), if (now == null) 0 else -1) { onPick(null) }
     FlowRow { colors.forEach { c -> val j = rememberJelly(); Canvas(Modifier.size(48.dp).jelly(j, .16f).tap("Colour %06X".format(c and 0xFFFFFF)) { onPick(c) }.semantics { selected = c == now }) {
-        val r = 17.dp.toPx(); if (c == now) drawCircle(look.bar1, r + 4.dp.toPx(), style = Stroke(2.5.dp.toPx())); drawCircle(Color.Black.copy(alpha = .22f), r, center + Offset(0f, 2.5.dp.toPx())); drawCircle(Color(c), r)
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .75f), Color.Transparent), center - Offset(r * .3f, r * .45f), r * .7f), r); drawCircle(Color.White.copy(alpha = .4f), r, style = Stroke(1.dp.toPx()))
+        val r = 17.dp.toPx(); if (c == now) drawCircle(look.bar1, r + 4.dp.toPx(), style = Stroke(2.5.dp.toPx())); drawCircle(Color(c), r); drawCircle(look.text.copy(alpha = .22f), r, style = Stroke(1.dp.toPx()))
     } } }
 }
 
@@ -304,12 +309,9 @@ fun Dial(title: String, value: Float, range: ClosedFloatingPointRange<Float>, sa
                 try { while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; val m = c.position - start; if (!on && abs(m.y) > viewConfiguration.touchSlop && abs(m.y) > abs(m.x)) break; if (!on && abs(m.x) > viewConfiguration.touchSlop / 2) on = true; if (on) { set(c.position.x); c.consume() }; if (!c.pressed) { if (!on && !c.isConsumed) set(c.position.x); break } } } finally { j.release() }
             }
         }) {
-            val y = size.height / 2; val t = 10.dp.toPx(); val r = 14.dp.toPx(); val x = r + q * (size.width - 2 * r); val c = CornerRadius(t)
+            val y = size.height / 2; val t = 8.dp.toPx(); val r = 12.dp.toPx(); val x = r + q * (size.width - 2 * r); val c = CornerRadius(t)
             if (colors != null) drawRoundRect(Brush.horizontalGradient(colors), Offset(0f, y - t / 2), Size(size.width, t), c) else { drawRoundRect(look.track, Offset(0f, y - t / 2), Size(size.width, t), c); drawRoundRect(Brush.horizontalGradient(listOf(look.bar1, look.bar2), 0f, x), Offset(0f, y - t / 2), Size(x, t), c) }
-            drawRoundRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .22f), Color.Transparent), y - t / 2, y), Offset(0f, y - t / 2), Size(size.width, t), c)
-            val w = r * (1 + j.squash * .30f); val h = r * (1 - j.squash * .18f)
-            drawOval(look.shadow.copy(alpha = .4f), Offset(x - w, y - h + 3.dp.toPx()), Size(w * 2, h * 2)); drawOval(Brush.verticalGradient(listOf(Color.White, Color(0xFFDDE6F2)), y - h, y + h), Offset(x - w, y - h), Size(w * 2, h * 2))
-            drawOval(Brush.radialGradient(listOf(look.bar2.copy(alpha = .8f), Color.Transparent), Offset(x, y + h), w), Offset(x - w, y - h), Size(w * 2, h * 2)); val hx = x - w * (.25f - light.x * .4f); drawOval(Color.White, Offset(hx - w * .35f, y - h * .72f), Size(w * .7f, h * .36f))
+            drawCircle(Color.Black.copy(alpha = .15f), r + 1.5.dp.toPx(), Offset(x, y + 2.dp.toPx())); drawCircle(Color.White, r * (1 + j.squash * .12f), Offset(x, y)); if (colors != null) drawCircle(look.text.copy(alpha = .18f), r, Offset(x, y), style = Stroke(1.dp.toPx()))
         }
     }
 }

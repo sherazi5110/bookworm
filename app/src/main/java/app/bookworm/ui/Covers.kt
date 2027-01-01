@@ -144,7 +144,7 @@ class Pictures(private val context: Context) {
             // a chosen colour dyes the material: its light and dark stay
             if (st.color != null) c.drawRect(0f, 0f, W, H, Paint().apply { color = st.color; blendMode = BlendMode.COLOR })
         }
-        if (picture != null && !back) c.drawBitmap(picture, fit(picture, W, H, .5f), p)
+        if (picture != null && !back) { c.drawBitmap(picture, fit(picture, W, H, .5f), p); if (st.color != null && st.tint > 0f) c.drawRect(0f, 0f, W, H, Paint().apply { color = st.color; alpha = (255 * st.tint.coerceIn(0f, 1f)).toInt(); blendMode = BlendMode.COLOR }) }
 
         val type = lettering(ink, m, st.color != null || st.ink != null)
         // a book that came without a picture gets an emblem of its own

@@ -97,6 +97,9 @@ fun VoicePicker(model: AppModel, lang: String) = Column(Modifier.fillMaxWidth(),
     VoiceRow(model, DEVICE_VOICE, lang)
 }
 
+/** The music of a book in a word or two. */
+fun tuneName(model: AppModel, book: Book): String { val pick = model.memory.tunes[book.id] ?: model.memory.settings.music; return when { pick == Narrator.NONE -> "Off"; pick.startsWith("content:") -> "Your own"; pick == Narrator.AUTO -> "Suits the book"; else -> Mood.named(pick)?.label ?: "Suits the book" } }
+
 /** What plays behind the voice. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -159,7 +162,7 @@ fun ListenPart(model: AppModel, book: Book, name: String) {
         "Skip" -> LeftOut(model, book)
         "Timer" -> FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             val t = n.sleep; val now = android.os.SystemClock.elapsedRealtime(); Words(if (t == null) "Fall silent after a while." else if (t == Narrator.CHAPTER) "Silent at the end of this chapter." else "Silent in ${((t - now) / 60_000f).roundToInt().coerceAtLeast(1)} minutes.", 16.sp, Modifier.fillMaxWidth())
-            listOf(10, 20, 30, 45, 60).forEach { m -> Flat("$m min") { n.sleep = android.os.SystemClock.elapsedRealtime() + m * 60_000L } }
+            listOf(10, 15, 20, 30, 45, 60).forEach { m -> Flat("$m min") { n.sleep = android.os.SystemClock.elapsedRealtime() + m * 60_000L } }
             Flat("End of chapter", main = t == Narrator.CHAPTER) { n.sleep = Narrator.CHAPTER }; if (t != null) Flat("Off") { n.sleep = null }
         }
     }

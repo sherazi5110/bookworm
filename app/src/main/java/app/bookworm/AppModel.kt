@@ -615,6 +615,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Treats a PDF as a comic from now on, or no longer. */
     fun isComic(b: Book, yes: Boolean) { if (b.format != Format.PDF || memory.strips[b.id] == yes) return; if (narrator.book?.id == b.id && b.comic != yes) narrator.stop(); change { it.copy(strips = it.strips + (b.id to yes)) }; if (reading?.id == b.id) reading = book(b.id); if (detail?.id == b.id) detail = book(b.id) }
     /** Shows a book that is being read aloud: a comic on its own pages, which fill the screen, any other on the narrator's. */
+    /** Turns a page of the open book, forward or back; says whether it did. */
+    var leaf: ((Boolean) -> Boolean)? = null
     fun show(b: Book) { if (!b.comic) { stage = true; return }; stage = false; if (reading?.id != b.id) openAt(b, memory.heard[b.id] ?: memory.position[b.id] ?: 0) }
 
     override fun onCleared() { narrator.stop(); saving?.cancel(); store.save(memory) }

@@ -38,14 +38,14 @@ Something is wrong, or you have an idea? Use Settings, Help, Report a problem in
 
 - Reads PDF, EPUB, comics, text and more
 - Natural voices on the device, in 28 languages, downloaded when wanted
-- A narrator's screen with subtitles, and music behind the voice
+- A narrator's screen with subtitles, a sleep timer, and music behind the voice
 - A voice model on the reader's own computer can read instead: any program that answers at `/v1/audio/speech` (`voice/Far.kt`). It is told the tone that suits the book and the sentence
 - Tap a word in the open book to hear it from there; page numbers, running titles and front pages are left out if you like
 - Poems are recited; English verse runs on where its sentences do, and old words are said whole
 - Comics and manga (CBZ, CBR, CB7) as pages, panel by panel or as one strip, read aloud with a voice for each speaker
 - English stories have sounds: what happens in a sentence is heard as it is read, from over 200 recordings; each kind can be turned off
 - Manga is read from the right. With your own AI key (Settings, Integrations) comics get the right speakers, their names and feelings, and the noises
-- Zoom, brightness, page and text colours, and a jump to any page
+- Zoom, brightness, page and text colours, and a jump to any page, an easy-to-read font, a reading ruler, and warmer light after sunset
 - Books are sorted into sections by their details, title and first pages
 - Reads scanned Urdu, Persian and Arabic pages, on the device or with an AI and your own key
 - Covers, spines and shelves to dress as you like

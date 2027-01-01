@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 /** Everything that changes how a page looks. A new one means new pages. */
 data class PageStyle(val width: Int, val height: Int, val density: Float, val textPx: Float, val dark: Boolean, val two: Boolean, val topInset: Int, val bottomInset: Int, val rtl: Boolean = false, val hand: Int = 0,
     /** The colour of the paper and of the letters, 0 for the usual ones; how much stronger the letters are, from 0 to 1; the room between lines and at the sides, 1 as usual; whether the white edges of printed pages are cut off. */
-    val tone: Int = 0, val ink: Int = 0, val strong: Float = 0f, val lead: Float = 1f, val margin: Float = 1f, val trim: Boolean = false) {
+    val tone: Int = 0, val ink: Int = 0, val strong: Float = 0f, val lead: Float = 1f, val margin: Float = 1f, val trim: Boolean = false, val type: Int = 0) {
     val paper get() = if (tone != 0) tone else Pages.tone(dark)
     val letters get() = androidx.core.graphics.ColorUtils.blendARGB(if (ink != 0) ink else Pages.ink(dark), if (ink != 0) ink else if (dark) Color.WHITE else Color.BLACK, strong)
     val faint get() = if (ink == 0 && tone == 0) Pages.soft(dark) else androidx.core.graphics.ColorUtils.blendARGB(letters, paper, .32f)
@@ -56,6 +56,8 @@ abstract class Pages(protected val context: Context, val book: Book, val style: 
     abstract fun positionOf(page: Int): Int
     abstract fun pageAt(position: Int): Int
     open fun textOf(page: Int): String = ""
+    /** The chapter a page belongs to, if the book has any. */
+    open fun nameOf(page: Int): String = ""
     /** The word under a point on the page, if the book has text there. */
     open fun wordAt(page: Int, x: Float, y: Float): Pick? = null
     /** The same choice, stretched to take in the word under another point. */
@@ -134,8 +136,8 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
     private val left = (style.width - textWidth) / 2f
     private val room = (style.height - top - bottom).coerceAtLeast(style.textPx * 2)
     private val sample = chapters.take(6).joinToString(" ") { it.body.take(1500) }; private val arabic = app.bookworm.data.Script.arabic(sample); private val urdu = arabic && app.bookworm.ui.Hands.hangs(sample, style.hand)
-    private val face = if (arabic) app.bookworm.ui.Hands.face(context, R.font.crimson_regular, sample, false, style.hand) else ResourcesCompat.getFont(context, R.font.crimson_regular)!!
-    private val titleFace = if (arabic) app.bookworm.ui.Hands.face(context, R.font.crimson_bold, sample, true, style.hand) else ResourcesCompat.getFont(context, R.font.crimson_bold)!!
+    private val face = if (arabic) app.bookworm.ui.Hands.face(context, R.font.crimson_regular, sample, false, style.hand) else ResourcesCompat.getFont(context, listOf(R.font.crimson_regular, R.font.figtree_regular, R.font.atkinson_regular)[style.type])!!
+    private val titleFace = if (arabic) app.bookworm.ui.Hands.face(context, R.font.crimson_bold, sample, true, style.hand) else ResourcesCompat.getFont(context, listOf(R.font.crimson_bold, R.font.figtree_bold, R.font.atkinson_bold)[style.type])!!
     private val label = if (arabic) app.bookworm.ui.Hands.face(context, R.font.figtree_medium, sample, false, style.hand) else ResourcesCompat.getFont(context, R.font.figtree_medium)!!
     private val starts = IntArray(chapters.size + 1)
     private val texts = chapters.map { if (it.title.isEmpty()) it.body else it.title + "\n" + it.body }
@@ -145,6 +147,7 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
     init { texts.forEachIndexed { i, t -> starts[i + 1] = starts[i] + t.length + 1 } }
 
     override val count get() = pages.size
+    override fun nameOf(page: Int): String { var i = pages.getOrNull(page)?.chapter ?: return ""; while (i > 0 && chapters[i].title.isBlank()) i--; return chapters[i].title.trim() }
 
     suspend fun build() {
         Shelved.cuts(context, book, style)?.let { c -> pages = List(c.size / 4) { Page(c[it * 4], c[it * 4 + 1], c[it * 4 + 2], c[it * 4 + 3]) }; if (pages.isNotEmpty() && pages.all { it.chapter < chapters.size }) return }
@@ -331,9 +334,21 @@ class ComicPages(context: Context, book: Book, style: PageStyle) : DrawnPages(co
     override fun positionOf(page: Int) = page
     override fun pageAt(position: Int) = position.coerceIn(0, count - 1)
     override fun content(c: Canvas, page: Int, k: Float, clip: RectF?) {
-        val (ow, oh) = art.size(page) ?: return; val fit = min(style.width.toFloat() / ow, style.height.toFloat() / oh); val w = ow * fit; val h = oh * fit; val b = art.picture(page, (w * k).roundToInt()) ?: return
-        val x = edge(page, w); val y = (style.height - h) / 2
-        put(page, RectF(x, y, x + w, y + h)); c.drawBitmap(b, null, RectF(x, y, x + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG).apply { if (dark) colorFilter = LightingColorFilter(0xD0D0D0, 0) else blendMode = BlendMode.MULTIPLY }); b.recycle()
+        val (ow, oh) = art.size(page) ?: return; val core = if (style.trim) core(page) else RectF(0f, 0f, 1f, 1f); val fit = min(style.width / (ow * core.width()), style.height / (oh * core.height())); val w = ow * fit; val h = oh * fit; val b = art.picture(page, (w * k).roundToInt()) ?: return
+        val cw = w * core.width(); val ch = h * core.height(); val x = edge(page, cw) - core.left * w; val y = (style.height - ch) / 2 - core.top * h
+        put(page, RectF(x, y, x + w, y + h)); val part = Rect((core.left * b.width).roundToInt(), (core.top * b.height).roundToInt(), (core.right * b.width).roundToInt(), (core.bottom * b.height).roundToInt()); val seen = RectF(x + core.left * w, y + core.top * h, x + core.right * w, y + core.bottom * h)
+        c.drawBitmap(b, if (style.trim) part else null, if (style.trim) seen else RectF(x, y, x + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG).apply { if (dark) colorFilter = LightingColorFilter(0xD0D0D0, 0) else blendMode = BlendMode.MULTIPLY }); b.recycle()
+    }
+    private val cores = java.util.concurrent.ConcurrentHashMap<Int, RectF>()
+    /** The page without the even margin around its drawings, in parts of its size. */
+    private fun core(page: Int): RectF = cores.getOrPut(page) {
+        val whole = RectF(0f, 0f, 1f, 1f); val b = art.picture(page, 240) ?: return whole; val w = b.width; val h = b.height; val x = IntArray(w * h); b.copy(Bitmap.Config.ARGB_8888, false).let { it.getPixels(x, 0, w, 0, 0, w, h); it.recycle() }; b.recycle()
+        // the margin is as light as the corners, and only a light one is cut off
+        fun light(c: Int) = Color.red(c) > 226 && Color.green(c) > 226 && Color.blue(c) > 218
+        fun row(j: Int): Boolean = (0 until w).count { !light(x[j * w + it]) } > w / 60
+        fun col(i: Int): Boolean = (0 until h).count { !light(x[it * w + i]) } > h / 60
+        val t = (0 until h).firstOrNull(::row) ?: return whole; val d = (h - 1 downTo 0).first(::row); val l = (0 until w).firstOrNull(::col) ?: return whole; val r = (w - 1 downTo 0).first(::col)
+        RectF(l / w.toFloat(), t / h.toFloat(), (r + 1f) / w, (d + 1f) / h).apply { inset(-.008f, -.006f); intersect(0f, 0f, 1f, 1f) }.let { c -> if (c.width() < .5f || c.height() < .5f) whole else c }
     }
     // ---- its panels and balloons ----
     private val cuts = java.util.concurrent.ConcurrentHashMap<Int, List<RectF>>(); private val balloons = java.util.concurrent.ConcurrentHashMap<Int, List<app.bookworm.voice.Bubble>>()
