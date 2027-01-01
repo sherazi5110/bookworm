@@ -112,7 +112,7 @@ fun Meanings(word: String, dictionary: Dictionary, modifier: Modifier, onLook: (
                 if (e.sound.isNotEmpty()) Words("/${e.sound}/", 16.sp, color = look.soft)
                 var no = 0; var kind = ""
                 e.meanings.forEach { m ->
-                    if (m.kind != kind) { kind = m.kind; no = 0; Words(kind.replaceFirstChar { it.uppercase() }, 15.sp, Modifier.padding(top = 4.dp), look.bar1, FontWeight.Bold) }; no++; val many = e.meanings.count { it.kind == m.kind } > 1
+                    if (m.kind != kind) { kind = m.kind; no = 0; Words(kind.replaceFirstChar { it.uppercase() }, 15.sp, Modifier.padding(top = 4.dp), look.title, FontWeight.Bold) }; no++; val many = e.meanings.count { it.kind == m.kind } > 1
                     Row(Modifier.fillMaxWidth()) {
                         if (many) Words("$no", 16.sp, Modifier.width(24.dp), look.soft, FontWeight.SemiBold)
                         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
@@ -132,7 +132,7 @@ private fun Links(name: String, words: List<String>, onLook: (String) -> Unit) {
     val look = LocalLook.current
     FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Words("$name:", 15.sp, Modifier.padding(end = 4.dp), look.soft)
-        words.take(5).forEach { w -> Box(Modifier.heightIn(min = 40.dp).tap("Look up $w") { onLook(w) }.padding(horizontal = 5.dp), Alignment.Center) { Words(w, 15.sp, weight = FontWeight.SemiBold, color = look.bar1) } }
+        words.take(5).forEach { w -> Box(Modifier.heightIn(min = 40.dp).tap("Look up $w") { onLook(w) }.padding(horizontal = 5.dp), Alignment.Center) { Words(w, 15.sp, weight = FontWeight.SemiBold, color = look.title) } }
     }
 }
 

@@ -42,7 +42,7 @@ fun Slide(name: String, value: Float, range: ClosedFloatingPointRange<Float>, st
     val look = LocalLook.current; var held by remember { mutableStateOf<Float?>(null) }; val change by rememberUpdatedState(onChange); val span = range.endInclusive - range.start; val now = held ?: value
     fun near(q: Float) = range.start + (q.coerceIn(0f, 1f) * steps).roundToInt() / steps.toFloat() * span
     Column {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Words(name, 17.sp, weight = FontWeight.SemiBold); Words(shown(now), 16.sp, weight = FontWeight.SemiBold, color = look.bar1) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Words(name, 17.sp, weight = FontWeight.SemiBold); Words(shown(now), 16.sp, weight = FontWeight.SemiBold, color = look.title) }
         Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = name; stateDescription = shown(now); progressBarRangeInfo = ProgressBarRangeInfo(now, range, steps - 1); setProgress { change(near((it - range.start) / span)); true } }.pointerInput(range, steps) {
             awaitEachGesture {
                 val d = awaitFirstDown(); d.consume(); val r = 12.dp.toPx()
@@ -181,7 +181,7 @@ private fun Speakers(model: AppModel) {
         Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(22.dp)).tap("$name, read by ${now.first.name}") { open = if (open == id) null else id }.padding(horizontal = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Box(Modifier.size(56.dp).clip(CircleShape).background(look.chip), Alignment.Center) { face?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) } ?: Icon(Icons.speak, color = look.soft) }
             Column(Modifier.weight(1f)) { Words(name, 17.sp, weight = FontWeight.SemiBold); Words("${now.first.name}, ${now.first.note.replaceFirstChar { it.lowercase() }}", 15.sp, color = look.soft) }
-            Words(if (open == id) "Done" else "Change", 15.sp, weight = FontWeight.SemiBold, color = look.bar1)
+            Words(if (open == id) "Done" else "Change", 15.sp, weight = FontWeight.SemiBold, color = look.title)
         }
         if (open == id) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { there.forEach { w -> Flat(w.name, main = w.id == now.first.id) { n.give(id, w.id) } }; if (cast.chosen(id) != null) Flat("Let Bookworm choose") { n.give(id, null) } }
     } }
@@ -316,7 +316,7 @@ private fun MusicShelf(model: AppModel) {
     for ((mood, tracks) in TRACKS) key(mood) {
         val p = MUSIC.first { it.id == "music-${mood.name}" }; val trying = n.tasting == mood; val can = p.id in v.here || mood.pieces.isNotEmpty()
         PackRow(model, p, "${tracks.size} pieces, ${tracks.sumOf { it.seconds } / 60} min") { if (can) RoundButton(if (trying) Icons.pause else Icons.play, if (trying) "Stop ${mood.label}" else "Hear ${mood.label}", Modifier.clip(CircleShape).background(look.chip), onGlass = false) { if (trying) n.hushTune() else n.tryTune(mood) } else Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.music, color = look.soft) } }
-        Box(Modifier.heightIn(min = 40.dp).tap("Pieces in ${mood.label}") { names = if (names == p.id) null else p.id }.padding(start = 60.dp), Alignment.CenterStart) { Words(if (names == p.id) "Hide the pieces" else "What is in it", 15.sp, color = look.bar1, weight = FontWeight.SemiBold) }
+        Box(Modifier.heightIn(min = 40.dp).tap("Pieces in ${mood.label}") { names = if (names == p.id) null else p.id }.padding(start = 60.dp), Alignment.CenterStart) { Words(if (names == p.id) "Hide the pieces" else "What is in it", 15.sp, color = look.title, weight = FontWeight.SemiBold) }
         if (names == p.id) Words(tracks.joinToString("\n") { "${it.title}, by ${it.by}" }, 15.sp, Modifier.padding(start = 60.dp), color = look.soft)
     }
     v.problem?.let { Words(it, 15.sp, weight = FontWeight.SemiBold) }

@@ -84,12 +84,12 @@ fun BookPage(model: AppModel, b: Book, wide: Boolean, width: Dp, height: Dp, top
         Heading(b.title, if (wide) 40.sp else 27.sp, Modifier.fillMaxWidth())
         if (b.author.isNotEmpty()) Words(b.author, if (wide) 18.sp else 17.sp, Modifier.padding(top = 8.dp).fillMaxWidth())
         Row(Modifier.padding(top = if (wide) 22.dp else 16.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Bar(p) }; Words(done(b, p), 15.sp, weight = FontWeight.Bold) }
-        Row(Modifier.padding(top = 20.dp, bottom = 26.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        FlowRow(Modifier.padding(top = 20.dp, bottom = 26.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             PillButton(if (started) "Continue reading" else "Read", if (wide) Modifier else Modifier.weight(1.45f), Icons.read, pad = if (wide) 26.dp else 10.dp) { read() }
             PillButton(if (m.heard[b.id] == null) "Listen" else "Listen on", if (wide) Modifier else Modifier.weight(1f), Icons.ears, false, pad = if (wide) 26.dp else 10.dp) { model.detail = null; model.goOn(b); model.show(b) }
             if (wide) { RoundButton(Icons.pen, "Edit cover", tone = look.chip, size = 52.dp) { model.editing = b }; RoundButton(Icons.globe, "Find details online", tone = look.chip, size = 52.dp) { model.finding = AppModel.Finding(b) } }
         }
-        Segments(listOf("About", "Notes", "Options"), tab, if (wide) Modifier.width(428.dp) else Modifier.fillMaxWidth(), high = 46.dp) { tab = it }
+        Segments(listOf("About", "Notes", "Options"), tab, if (wide) Modifier.width(grown(428.dp, 1.3f)) else Modifier.fillMaxWidth(), high = 46.dp) { tab = it }
         Column(Modifier.padding(top = 10.dp).fillMaxWidth()) { when (tab) {
             0 -> {
                 line("Section", model.sectionNames[b.genre] ?: b.genre, null); line("File", "${b.format.label}, ${if (b.pages == 1) "1 page" else "%,d pages".format(b.pages)}", null); line("Size on the shelf", "${b.widthMm} × ${b.heightMm} mm, ${b.thicknessMm.roundToInt()} mm thick", null); line("Listening time", lasts(model, b), null)
@@ -101,7 +101,7 @@ fun BookPage(model: AppModel, b: Book, wide: Boolean, width: Dp, height: Dp, top
                         Words("A computer guessed them from scanned pages, and by its own count got only ${s.right} in 100 right. The PDF of this book shows the real pages, so add that instead.", 16.sp)
                         s.home?.let { h -> PillButton("Find the PDF", icon = Icons.ahead) { try { go.openUri(h) } catch (_: Exception) { model.message = "No browser could be opened." } } }
                     } }
-                val more = remember(b.id) { model.books.filter { it.genre == b.genre && it.id != b.id }.take(if (wide) 5 else 4) }
+                val more = remember(b.id, b.genre, model.books.size) { model.books.filter { it.genre == b.genre && it.id != b.id }.take(if (wide) 5 else 4) }
                 if (more.isNotEmpty()) { Part("More in ${model.sectionNames[b.genre] ?: b.genre}", Modifier.padding(top = 26.dp, bottom = 14.dp)); Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) { more.forEach { o -> Cover(model.book(o.id) ?: o, if (wide) 84.dp else 68.dp, Modifier.tap(o.title) { model.detail = o }) } } }
             }
             1 -> {

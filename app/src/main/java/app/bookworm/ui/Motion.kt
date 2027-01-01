@@ -29,8 +29,10 @@ import kotlin.math.abs
 /** Runs springs only while something is moving, in small fixed steps so that they behave the same at 60 and 120 Hz. */
 class Ticker(private val scope: CoroutineScope) {
     private var job: Job? = null
-    fun wake(step: (dt: Float) -> Unit, frame: () -> Boolean) {
-        if (job?.isActive == true || still || !ValueAnimator.areAnimatorsEnabled()) return
+    /** Without movement, [rest] puts everything at once where it would have come to lie. */
+    fun wake(step: (dt: Float) -> Unit, rest: () -> Unit, frame: () -> Boolean) {
+        if (still || !ValueAnimator.areAnimatorsEnabled()) { job?.cancel(); rest(); return }
+        if (job?.isActive == true) return
         job = scope.launch {
             var last = withFrameNanos { it }; var left = 0f; var busy = true
             while (busy) withFrameNanos { now -> left += ((now - last) / 1e9f).coerceAtMost(.05f); last = now; while (left > STEP) { step(STEP); left -= STEP }; busy = frame() }
@@ -55,7 +57,7 @@ class Jelly(scope: CoroutineScope) {
     private fun go() = ticker.wake({ dt ->
         v += (((if (held) .55f else 0f) - s) * 520f - v * 9f) * dt; s += v * dt
         vx += ((gx - x) * 420f - vx * 13f) * dt; x += vx * dt; vy += ((gy - y) * 420f - vy * 13f) * dt; y += vy * dt
-    }) {
+    }, { s = 0f; x = 0f; y = 0f; v = 0f; vx = 0f; vy = 0f; squash = 0f; lean = Offset.Zero }) {
         val busy = held && abs(.55f - s) > .004f || !held && abs(s) > .004f || abs(v) > .05f || abs(vx) + abs(vy) > .05f || abs(gx - x) + abs(gy - y) > .01f
         if (!busy && !held) { s = 0f; x = 0f; y = 0f; v = 0f; vx = 0f; vy = 0f }
         squash = s; lean = Offset(x, y); busy

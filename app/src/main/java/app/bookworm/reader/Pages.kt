@@ -180,7 +180,7 @@ class TextPages(context: Context, book: Book, style: PageStyle, private val chap
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = this@TextPages.style.textPx; typeface = face; color = this@TextPages.style.letters; if (this@TextPages.style.strong > 0f) { style = Paint.Style.FILL_AND_STROKE; strokeWidth = textSize * .035f * this@TextPages.style.strong } }
         return StaticLayout.Builder.obtain(s, 0, s.length, p, textWidth).setLineSpacing(0f, (if (urdu) 1f else if (arabic) 1.12f else 1.32f) * style.lead).setIncludePad(false)
             .setUseLineSpacingFromFallbacks(arabic).setTextDirection(if (style.rtl) android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
+            .setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
     }
 
     override fun positionOf(page: Int) = pages[page.coerceIn(0, count - 1)].position

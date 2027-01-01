@@ -23,7 +23,7 @@ android {
         applicationId = "app.bookworm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 19
+        versionCode = 20
         versionName = "0.3"
         ndk { abiFilters += "arm64-v8a" }
         // Where notes about problems go, for readers who allow it: "learn.url" in local.properties. Without it the app never asks and sends nothing.

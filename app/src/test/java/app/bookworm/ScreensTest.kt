@@ -68,25 +68,29 @@ private const val TABLET = "w1280dp-h800dp-land-hdpi"
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletSoundsTest : Walk() { @Test fun sounds() = sounds("tablet") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneGatherTest : Walk() { @Test fun gathered() = gathered("phone") }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneTourTest : Walk() { @Test fun day() = tour("phone", false); @Test fun night() = tour("phone", true) }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = PHONE) class PhoneLargeTest : Walk() { @Test fun normal() { tour("phone-normal", false) }; @Test fun night() = tour("phone-large", true, 2);  @Test fun large() = tour("phone-large", false, 2); @Test fun settings() = pages("phone-large", 2); @Test fun huge() { RuntimeEnvironment.setFontScale(1.3f); rule.activityRule.scenario.recreate(); tour("phone-huge", false, 2) } }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = "w891dp-h411dp-land-420dpi") class LyingLargeTest : Walk() { @Test fun large() = tour("lying-large", false, 2) }
+@RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletLargeTest : Walk() { @Test fun large() = tour("tablet-large", false, 2); @Test fun settings() = pages("tablet-large", 2); @Test fun huge() { RuntimeEnvironment.setFontScale(1.3f); rule.activityRule.scenario.recreate(); tour("tablet-huge", false, 2) } }
 @RunWith(AndroidJUnit4::class) @Config(qualifiers = TABLET) class TabletTourTest : Walk() { @Test fun day() = tour("tablet", false); @Test fun night() = tour("tablet", true) }
 abstract class Walk {
     // the drawing library looks up its classes once, and has to do it from this thread
     init { android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4)) }
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
-    private fun settle() { repeat(12) { rule.waitForIdle(); Thread.sleep(60) }; rule.waitForIdle() }
-    private fun shot(name: String) {
-        settle(); val dir = System.getProperty("shots") ?: return; val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        val latch = java.util.concurrent.CountDownLatch(1); android.view.PixelCopy.request(rule.activity.window, b, { latch.countDown() }, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper()
-        File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    protected fun settle() { repeat(12) { rule.waitForIdle(); Thread.sleep(60) }; rule.waitForIdle() }
+    protected fun shot(name: String) { settle(); val dir = System.getProperty("shots") ?: return; val b = pic(); File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    /** What is on the screen now. */
+    protected fun pic(): Bitmap {
+        val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        val latch = java.util.concurrent.CountDownLatch(1); android.view.PixelCopy.request(rule.activity.window, b, { latch.countDown() }, android.os.Handler(android.os.Looper.getMainLooper())); org.robolectric.shadows.ShadowLooper.idleMainLooper(); return b
     }
-    private val model get() = androidx.lifecycle.ViewModelProvider(rule.activity)[AppModel::class.java]
+    protected val model get() = androidx.lifecycle.ViewModelProvider(rule.activity)[AppModel::class.java]
 
     @org.junit.Before fun fresh() { rule.activity.filesDir.deleteRecursively(); rule.activity.filesDir.mkdirs(); model.forget(); model.settings { it.copy(spines = true) }; model.fill(testBooks(model.getApplication<android.app.Application>())) }
 
     /** Every place in the app once, as it looks. */
-    protected fun tour(q: String, night: Boolean) {
-        val p = q + if (night) "-n" else "-d"; model.settings { it.copy(spines = false) }; model.setNight(night); val l = model.books; for (b in l.take(4)) { model.open(b); settle(); rule.runOnUiThread { model.closeBook() }; settle() }; model.readFor(l[0], 70 * 60); settle(); model.won = emptyList(); model.message = null
+    protected fun tour(q: String, night: Boolean, large: Int = 0) {
+        val p = q + if (night) "-n" else "-d"; model.settings { it.copy(spines = false, menus = large, contrast = large > 0, calm = large > 0) }; model.setNight(night); val l = model.books; for (b in l.take(4)) { model.open(b); settle(); rule.runOnUiThread { model.closeBook() }; settle() }; model.readFor(l[0], 70 * 60); settle(); model.won = emptyList(); model.message = null
         shot("$p-01-library"); rule.onAllNodes(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))[0].performScrollToNode(hasText("Your awards")); shot("$p-02-library-end")
         model.settings { it.copy(spines = true) }; model.down = 0 to 0; settle(); shot("$p-03-spines"); model.settings { it.copy(spines = false) }
         model.held = Held.Volume(l[0].id); shot("$p-04-options"); rule.onNodeWithText("Section").performClick(); shot("$p-05-section"); model.held = null
@@ -98,6 +102,13 @@ abstract class Walk {
         val b = model.books.first { it.title == "Treasure Island" }; model.settings { it.copy(darkPages = night) }; model.open(b); settle(); settle(); rule.onRoot().performTouchInput { click(center) }; shot("$p-17-reader"); press("Reading view"); shot("$p-18-view-text"); tab("Light"); shot("$p-19-view-light"); tab("Page"); shot("$p-20-view-page")
         press("Close reading view"); val n = voice(); press("Listen"); wait("it speaks") { n.now != null }; settle(); shot("$p-21-listen"); press("Sleep timer"); press("15 min"); shot("$p-22-sleep"); rule.onAllNodesWithContentDescription("Close").onLast().performClick(); shot("$p-23-listen-timed"); n.stop(); model.stage = false; model.closeBook(); settle()
         model.editing = l[0]; settle(); for ((t, k) in listOf("Colour" to 24, "Words" to 25, "Details" to 26)) { press(t); shot("$p-$k-cover-${t.lowercase()}") }; model.editing = null
+    }
+
+    /** All pages of the settings, and the welcome. */
+    protected fun pages(p: String, large: Int) {
+        model.settings { it.copy(menus = large, contrast = large > 0) }; model.tab = Tab.Settings; val wide = rule.activity.resources.configuration.screenWidthDp > 800
+        for (i in 0..10) { model.settingsTab = i; shot("$p-s$i"); try { rule.onAllNodes(hasScrollToNodeAction() and upright)[if (wide) 1 else 0].performScrollToIndex(2); shot("$p-s$i-b") } catch (_: Throwable) {} }
+        model.tab = Tab.Library; model.settings { it.copy(met = false) }; for (i in 0..2) { shot("$p-w$i"); if (i < 2) rule.onAllNodes(hasText(if (i == 0) "Start" else "Next") and hasClickAction()).onLast().performClick() }
     }
 
     /** Holds what is at [from] and carries it to [to]; [rest] is how long it stays there before it is let go. */
@@ -198,7 +209,7 @@ abstract class Walk {
         return app.bookworm.voice.Narrator(m.getApplication<android.app.Application>(), m.voices, kotlinx.coroutines.MainScope(), { m.memory.settings }, object : app.bookworm.voice.Engine { override suspend fun say(text: String, lang: String, voice: app.bookworm.voice.Voice) = app.bookworm.voice.Sound(ShortArray(1200 * text.length) { if (it % 2 == 0) 9000 else -9000 }, 20_000); override fun close() {} },
             object : app.bookworm.voice.Outlet { @Volatile var n = 0L; override fun open(rate: Int) { n = 0 }; override fun write(b: ShortArray, from: Int, n: Int): Int { if (this.n >= stop) return 0; this.n += n; return n }; override val heard get() = n; override fun pause() {}; override fun play() {}; override fun empty() {}; override fun close() {}; override fun pace(speed: Float, tone: Float) {} }).also { m.lend(it) }
     }
-    private fun wait(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!f() && System.currentTimeMillis() < end) settle(); assertTrue(what, f()) }
+    protected fun wait(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!f() && System.currentTimeMillis() < end) settle(); assertTrue(what, f()) }
 
     /** A book being read aloud: the narrator's own screen, the small player over the pages, and what a tap does meanwhile. */
     protected fun staged(p: String) {

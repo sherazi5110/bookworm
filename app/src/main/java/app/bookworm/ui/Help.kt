@@ -67,7 +67,7 @@ private fun ReportCard(model: AppModel) {
     MainButton(if (model.reporting) "Sending…" else if (model.canReport) "Send to GitHub" else "Continue on GitHub", Modifier.fillMaxWidth(), Icons.ahead) {
         if (!model.reporting) { if (model.canReport) model.sendReport(said, log) else model.reportLink(said, log) { link, all -> copy(context, all); try { go.openUri(link) } catch (_: Exception) { model.message = "No browser could be opened. The report is copied." } } }
     }
-    model.reported?.let { (ok, t) -> if (ok) { Words("Thank you. The report is on GitHub.", 16.sp, weight = FontWeight.SemiBold); Flat("Open the report") { try { go.openUri(t) } catch (_: Exception) { model.message = "No browser could be opened." } } } else Words(t, 16.sp, color = look.bar1, weight = FontWeight.SemiBold) }
+    model.reported?.let { (ok, t) -> if (ok) { Words("Thank you. The report is on GitHub.", 16.sp, weight = FontWeight.SemiBold); Flat("Open the report") { try { go.openUri(t) } catch (_: Exception) { model.message = "No browser could be opened." } } } else Words(t, 16.sp, color = look.title, weight = FontWeight.SemiBold) }
     if (!model.canReport) Words("GitHub opens with the report filled in; sign in there and press Create. The whole report is also copied, in case you want to paste more of it. To send from here without leaving the app, save a GitHub key.", 15.sp, color = look.soft)
     if (model.canReport) Flat("Remove the GitHub key") { model.dropReportKey() } else {
         Flat(if (help) "Hide the GitHub key" else "Use a GitHub key") { help = !help }

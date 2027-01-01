@@ -63,7 +63,7 @@ internal fun Brightness(glow: Float?) {
 @Composable
 private fun Drops(title: String, colours: List<Pair<String, Int>>, now: Int, own: Pair<String, Color>? = null, onPick: (Int) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     val look = LocalLook.current; val name = if (now < 0) own?.first.orEmpty() else colours.getOrNull(now)?.first.orEmpty()
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Words(title, 17.sp, weight = FontWeight.SemiBold); Words(name, 16.sp, weight = FontWeight.SemiBold, color = look.bar1) }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Words(title, 17.sp, weight = FontWeight.SemiBold); Words(name, 16.sp, weight = FontWeight.SemiBold, color = look.title) }
     FlowRow(Modifier.fillMaxWidth()) { for (i in (if (own != null) -1 else 0) until colours.size) { val c = if (i < 0) own!!.second else Color(colours[i].second); val n = if (i < 0) own!!.first else colours[i].first; val j = rememberJelly()
         Canvas(Modifier.size(48.dp).jelly(j, .16f).tap("$title: $n") { onPick(i) }.semantics { selected = i == now }) { val r = 16.dp.toPx(); if (i == now) drawCircle(look.bar1, r + 4.dp.toPx(), style = Stroke(2.5.dp.toPx())); drawCircle(c, r); drawCircle(look.text.copy(alpha = .28f), r, style = Stroke(1.dp.toPx())); if (i < 0) drawCircle(look.text.copy(alpha = .6f), 3.dp.toPx()) } } }
 }
@@ -165,7 +165,7 @@ internal fun GoTo(at: Int, count: Int, onClose: () -> Unit, onGo: (Int) -> Unit)
             Box(Modifier.fillMaxWidth().height(64.dp).clip(androidx.compose.foundation.shape.CircleShape).background(look.chip), Alignment.Center) {
                 BasicTextField(t, { v -> t = v.copy(text = v.text.filter(Char::isDigit).take(6)) }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Page number" }, singleLine = true, textStyle = TextStyle(look.text, 28.sp, FontWeight.SemiBold, fontFamily = Type.figtree, textAlign = TextAlign.Center), cursorBrush = SolidColor(look.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { n?.let(onGo) })) }
-            Words(if (n != null || t.text.isEmpty()) "From 1 to $count" else "This book has pages 1 to $count.", 16.sp, color = if (n != null || t.text.isEmpty()) look.soft else look.bar1)
+            Words(if (n != null || t.text.isEmpty()) "From 1 to $count" else "This book has pages 1 to $count.", 16.sp, color = if (n != null || t.text.isEmpty()) look.soft else look.title)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Flat("Cancel", Modifier.weight(1f), radius = 24.dp, onClick = onClose); Flat("Go", Modifier.weight(1f), radius = 24.dp, main = true) { n?.let(onGo) } }
         }
     }

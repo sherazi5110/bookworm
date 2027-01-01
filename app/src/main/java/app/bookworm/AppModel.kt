@@ -441,7 +441,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             gathering = null; val l = fresh.mapNotNull { book(it.id) }
             if (l.isNotEmpty()) { if (memory.settings.lookUp) lookUp(l, true); if (memory.settings.sort) sort(l, true) else l.forEach { look(it) } }
             val n = if (fresh.size == 1) "1 book from this device is" else "${fresh.size} books from this device are"
-            if (full) message = if (fresh.isEmpty()) "There is not enough free space to add the books on this device." else "$n on your shelf. There is no space for the rest." else if (fresh.isNotEmpty()) message = "$n on your shelf." else if (told) message = "No new books on this device."
+            if (full && (told || fresh.isNotEmpty())) message = if (fresh.isEmpty()) "There is not enough free space to add the books on this device." else "$n on your shelf. There is no space for the rest." else if (fresh.isNotEmpty()) message = "$n on your shelf." else if (told) message = "No new books on this device."
         } finally { gathering = null } }
     }
 
@@ -570,7 +570,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun pickMaker(m: Maker) { if (m == maker) return; aiJob?.cancel(); aiBusy = false; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiFrom = m.name, aiModel = "") }; setAi() }
     fun pickAi(name: String) { aiSaid = null; settings { it.copy(aiModel = name) }; setAi() }
     fun useAi(on: Boolean) { if (on && memory.settings.aiModel.isEmpty()) { aiSaid = false to "Try it first, so that you know it works."; return }; settings { it.copy(ai = on) }; setAi() }
-    fun dropKey() { keys.drop(maker); keyed = keyed - maker; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiModel = "") }; setAi() }
+    fun dropKey() { aiJob?.cancel(); aiBusy = false; keys.drop(maker); keyed = keyed - maker; aiSaid = null; aiModels = emptyList(); settings { it.copy(ai = false, aiModel = "") }; setAi() }
     /** Saves the key, asks what it can use, and has it read a line. */
     fun tryAi(key: String?, base: String, name: String) {
         val m = maker; aiBusy = true; aiSaid = null; aiJob = viewModelScope.launch {

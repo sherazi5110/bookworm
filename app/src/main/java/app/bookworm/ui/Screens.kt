@@ -79,7 +79,7 @@ fun AwardsScreen(model: AppModel, wide: Boolean, width: Dp, top: Dp, bottom: Dp)
     } }
     val picks: @Composable () -> Unit = {
         val groups: @Composable (Modifier) -> Unit = { mod -> Segments(GROUPS.map { it.first }, group, mod, high = 42.dp) { model.awardSet = GROUPS[it].second[0].first } }; val sets: @Composable (Modifier, Dp) -> Unit = { mod, pad -> Chips(GROUPS[group].second.map { it.second }, GROUPS[group].second.indexOfFirst { it.first == set }, mod, pad) { model.awardSet = GROUPS[group].second[it].first } }
-        if (wide) Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) { groups(Modifier.width(300.dp)); sets(Modifier.weight(1f), 0.dp) } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { groups(Modifier.fillMaxWidth()); sets(Modifier.requiredWidth(width), 20.dp) }
+        if (wide) Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) { groups(Modifier.width(grown(300.dp))); sets(Modifier.weight(1f), 0.dp) } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { groups(Modifier.fillMaxWidth()); sets(Modifier.requiredWidth(width), 20.dp) }
     }
     val room = if (wide) width - 64.dp - 336.dp else width - 40.dp; val per = if (wide) (room / 118.dp).toInt().coerceAtLeast(4) else (room / 90.dp).toInt().coerceAtLeast(3); val size = if (wide) 92.dp else 76.dp; val rows = got.chunked(per); val cols = if (wide) (room / 124.dp).toInt().coerceAtLeast(3) else 3; val some = if (all) left else left.take(cols * if (wide) 2 else 3)
     val body: @Composable (Modifier, Boolean) -> Unit = { mod, head ->

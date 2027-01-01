@@ -153,6 +153,10 @@ fun MainButton(text: String, modifier: Modifier = Modifier, icon: String? = null
 fun GlassButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = PillButton(text, modifier, main = false, onClick = onClick)
 
 /** A few choices side by side in one pill. The chosen one is raised, or has the chosen colour if [strong]. */
+/** A width that goes with the size of the letters, for parts that hold words side by side. */
+@Composable
+fun grown(w: Dp, most: Float = 1.7f): Dp = w * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, most)
+
 @Composable
 fun Segments(names: List<String>, chosen: Int, modifier: Modifier = Modifier, strong: Boolean = false, icons: List<String>? = null, high: Dp = 44.dp, onPick: (Int) -> Unit) {
     val look = LocalLook.current; val at by animateFloatAsState(chosen.coerceAtLeast(0).toFloat(), spring(.82f, 420f), label = "segment")
@@ -207,7 +211,8 @@ private class Pill(scope: kotlinx.coroutines.CoroutineScope, private val tabs: I
 
     private fun goal() = if (!carried.isNaN()) (carried - slot / 2).coerceIn(2f, W - slot - 2) else 5 + home * slot
 
-    fun wake() = ticker.wake(::step) { frame++; val busy = noise > 14 || finger != null; if (!busy) { h.fill(0f); v.fill(0f); noise = 0f; left = goal(); right = left + slot }; busy }
+    fun wake() = ticker.wake(::step, { lie(); frame++ }) { frame++; val busy = noise > 14 || finger != null; if (!busy) lie(); busy }
+    private fun lie() { h.fill(0f); v.fill(0f); vl = 0f; vr = 0f; noise = 0f; left = goal(); right = left + slot }
 
     private fun step(dt: Float) {
         if (W < 40) { noise = 0f; return } // not on the screen yet
@@ -303,8 +308,8 @@ private class Ball(scope: kotlinx.coroutines.CoroutineScope, var goal: Float) {
     var x by mutableFloatStateOf(goal); private set
     var stretch by mutableFloatStateOf(0f); private set
     var press by mutableFloatStateOf(0f); private set
-    fun wake() { if (!android.animation.ValueAnimator.areAnimatorsEnabled()) { q = goal; x = goal; return }
-        ticker.wake({ dt -> v += ((goal - q) * 230 - v * 15) * dt; q += v * dt; pv += (((if (held) .14f else 0f) - p) * 420 - pv * 13) * dt; p += pv * dt }) { val busy = abs(v) + abs(goal - q) + (abs(pv) + abs((if (held) .14f else 0f) - p)) * 9 > .1f; if (!busy) { q = goal; v = 0f; p = if (held) .14f else 0f; pv = 0f }; x = q; press = p; stretch = (abs(v) / 1500).coerceAtMost(.34f); busy } }
+    fun wake() {
+        ticker.wake({ dt -> v += ((goal - q) * 230 - v * 15) * dt; q += v * dt; pv += (((if (held) .14f else 0f) - p) * 420 - pv * 13) * dt; p += pv * dt }, { q = goal; v = 0f; p = 0f; pv = 0f; x = goal; press = 0f; stretch = 0f }) { val busy = abs(v) + abs(goal - q) + (abs(pv) + abs((if (held) .14f else 0f) - p)) * 9 > .1f; if (!busy) { q = goal; v = 0f; p = if (held) .14f else 0f; pv = 0f }; x = q; press = p; stretch = (abs(v) / 1500).coerceAtMost(.34f); busy } }
 }
 
 /** On or off: a ball of clear glass on a coloured track, which is seen through it, bent at the rim. */

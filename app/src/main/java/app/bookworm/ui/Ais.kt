@@ -33,7 +33,7 @@ fun integrationSettings(model: AppModel): List<@Composable () -> Unit> = listOf(
 @Composable
 private fun ColumnScope.AiSettings(model: AppModel) {
     val set = model.memory.settings; val look = LocalLook.current; val m = model.maker; val has = m in model.keyed
-    var key by remember(m) { mutableStateOf("") }; var base by remember(m) { mutableStateOf(set.aiBase) }; var name by remember(m, set.aiModel) { mutableStateOf(set.aiModel) }; var all by remember(m) { mutableStateOf(false) }
+    var key by remember(m, has) { mutableStateOf("") }; var base by remember(m) { mutableStateOf(set.aiBase) }; var name by remember(m, set.aiModel) { mutableStateOf(set.aiModel) }; var all by remember(m) { mutableStateOf(false) }
     Words("Bookworm reads scanned pages on the device, and with old print or Urdu’s Nastaliq hand it makes mistakes. An AI on the internet reads them much better. You need a key from one of these companies.", 16.sp)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { Maker.entries.forEach { x -> Flat(x.label, main = x == m) { model.pickMaker(x) } } }
     if (m == Maker.Other) { Words("Any company whose AI understands the same requests as OpenAI’s, and can see pictures.", 15.sp, color = look.soft); Entry("Address", base, "https://…/v1") { base = it } }
@@ -45,7 +45,7 @@ private fun ColumnScope.AiSettings(model: AppModel) {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { shown.forEach { x -> Flat(x, main = x == set.aiModel) { model.pickAi(x) } }; if (l.size > shown.size) Flat("Show all ${l.size}") { all = true } }
     } else if (has && m != Maker.Other && set.aiModel.isNotEmpty()) Words("Model: ${set.aiModel}", 16.sp)
     val go = has || key.isNotBlank(); if (go) MainButton(if (model.aiBusy) "Trying it…" else if (has) "Try it" else "Save and try it", Modifier.fillMaxWidth(), Icons.look) { if (!model.aiBusy) model.tryAi(key.trim().ifEmpty { null }, base.trim(), name.trim()) }
-    model.aiSaid?.let { (ok, t) -> Words(t, 16.sp, color = if (ok) look.text else look.bar1, weight = FontWeight.SemiBold) }
+    model.aiSaid?.let { (ok, t) -> Words(t, 16.sp, color = if (ok) look.text else look.title, weight = FontWeight.SemiBold) }
     if (has) { Choice("Read scanned pages with AI", if (set.aiModel.isEmpty()) "Try it first" else "Before the narrator reads them", set.ai) { on -> model.useAi(on) }; if (model.aiPages > 0) Words("${model.aiPages} page${if (model.aiPages == 1) "" else "s"} read this way so far.", 15.sp, color = look.soft) }
 }
 
@@ -60,7 +60,7 @@ private fun ColumnScope.FarSettings(model: AppModel) {
     if (model.farVoices.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { model.farVoices.take(24).forEach { x -> Flat(x, main = x == voice) { voice = x } } }
     Entry("Voice model", name, "Only if your program asks for it") { name = it }; Entry("Computer’s key", key, if (model.farKey) "Saved" else "Only if you set one", true) { key = it }
     if (base.isNotBlank()) MainButton(if (model.farBusy) "Trying it…" else if (here) "Save and try again" else "Save and try the voice", Modifier.fillMaxWidth(), Icons.play) { model.tryFar(base.trim(), name.trim(), voice.trim(), key.trim().ifEmpty { null }) }
-    model.farSaid?.let { (ok, t) -> Words(t, 16.sp, color = if (ok) look.text else look.bar1, weight = FontWeight.SemiBold) }
+    model.farSaid?.let { (ok, t) -> Words(t, 16.sp, color = if (ok) look.text else look.title, weight = FontWeight.SemiBold) }
     Choice("Tone suits the book", "Hushed for a ghost story, bright for children", set.farStyle) { model.styleFar(it) }
     if (here) Flat("Remove this computer") { model.dropFar() }
     Flat(if (help) "Hide the steps" else "How to set it up") { help = !help }

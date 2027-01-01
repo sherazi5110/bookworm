@@ -250,7 +250,7 @@ fun Reader(model: AppModel, book: Book, width: Dp, height: Dp, top: Dp, bottom: 
                         controls = false; moved = true; val big = pages is DrawnPages; var grown = 1f; glass.held = true
                         while (true) { val two2 = awaitPointerEvent(); val on = two2.changes.filter { it.pressed }; two2.changes.forEach { it.consume() }; if (on.size < 2) { if (on.isEmpty()) break; continue }
                             val a = on[0]; val b = on[1]; val was = (a.previousPosition - b.previousPosition).getDistance().coerceAtLeast(1f); val now = (a.position - b.position).getDistance(); val mid = (a.position + b.position) / 2f; val before = (a.previousPosition + b.previousPosition) / 2f
-                            grown *= now / was; if (big) glass.pinch(now / was, mid, mid - before) else glass.hint = (grown * (if (set.points > 0) set.points else TEXT[set.textSize])).roundToInt().coerceIn(12, 48) }
+                            grown *= now / was; if (big) glass.pinch(now / was, mid, mid - before) else glass.hint = (grown * model.memory.settings.let { q -> if (q.points > 0) q.points else TEXT[q.textSize] }).roundToInt().coerceIn(12, 48) }
                         glass.held = false; if (!big) { val n = glass.hint; glass.hint = 0; if (n > 0) model.settings { it.copy(points = n) } } else glass.rest()
                         return@awaitEachGesture
                     }
