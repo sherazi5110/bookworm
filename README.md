@@ -13,9 +13,9 @@ This is an early test version. Please try it and tell me how it is.
 1. You need a phone or tablet with Android 10 or newer.
 2. Open the APK on the device. Android asks once whether your browser may install apps; allow it.
 3. Add a book of your own. Free ones are at [Project Gutenberg](https://www.gutenberg.org) and [Standard Ebooks](https://standardebooks.org).
-4. For the natural voices, open Settings, Narrator and download one. After that it reads without the internet.
+4. For the natural voices, open Settings, Listening and download one. After that it reads without the internet.
 
-Something is wrong, or you have an idea? Use Settings, Help, Report a problem in the app, or [write an issue here](https://github.com/sherazi5110/bookworm/issues/new). Please say which device you have.
+Something is wrong, or you have an idea? Use Settings, About and help, Report a problem in the app, or [write an issue here](https://github.com/sherazi5110/bookworm/issues/new). Please say which device you have.
 
 ## Not perfect yet
 
