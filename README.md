@@ -2,9 +2,9 @@
 
 A book reader for Android phones and tablets: a glass library with solid books, pages that turn like paper, and a narrator that reads aloud.
 
-[![The library by day on a tablet and a phone](docs/library.jpg)](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.mp4)
+[![The library by day on a tablet and a phone](docs/library.jpg)](https://github.com/sherazi5110/bookworm/releases/latest)
 
-**[Download Bookworm v0.2.2 (APK)](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.2.2.apk)** · [Watch the film](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.mp4)
+**[Download Bookworm 0.3 (APK)](https://github.com/sherazi5110/bookworm/releases/download/v0.3/Bookworm-v0.3.apk)** · [What is new](https://github.com/sherazi5110/bookworm/releases/latest) · [Watch the film of version 0.1](https://github.com/sherazi5110/bookworm/raw/downloads/Bookworm-v0.1.mp4)
 
 This is an early test version. Please try it and tell me how it is.
 
@@ -34,7 +34,8 @@ Something is wrong, or you have an idea? Use Settings, About and help, Report a 
 | | |
 |---|---|
 | ![The narrator with subtitles and story sounds](docs/listen.jpg) | ![A comic read aloud with a voice for each character](docs/comics.jpg) |
-| ![Dressing a cover](docs/covers.jpg) | ![The library](docs/library.jpg) |
+| ![Changing a cover](docs/covers.jpg) | ![The library at night](docs/night.jpg) |
+| ![The reading view](docs/read.jpg) | ![The awards](docs/awards.jpg) |
 
 - Reads PDF, EPUB, comics, text and more
 - Finds the EPUB, Kindle, FB2 and comic files on the device by itself, if you allow access to the storage. It never opens other files, and nothing leaves the device
