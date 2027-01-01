@@ -503,6 +503,9 @@ abstract class Walk {
         fun near(n: String) { if (rule.onAllNodes(hasText(n)).fetchSemanticsNodes().isEmpty()) { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(n)); settle() } }
         model.forget(); model.settings { it.copy(spines = true) }; model.fill(emptyList()); shot("$p-rows-none"); rule.onAllNodes(hasText("Your books will stand here", true))[0].assertIsDisplayed(); assertTrue(rule.onAllNodes(hasText("Add your books") or hasContentDescription("Add your books")).fetchSemanticsNodes().isEmpty())
         model.fill(all.take(3).map { it.copy(genre = "Mine") }); settle(); shot("$p-rows-few"); assertEquals(3, seen().size)
+        // few enough books for one shelf either way: it still changes at once, there and back
+        rule.onNodeWithContentDescription("Show covers").performClick(); settle(); shot("$p-rows-few-covers"); assertEquals("covers at once", 0, seen().size)
+        rule.onNodeWithContentDescription("Show spines").performClick(); settle(); shot("$p-rows-few-spines"); assertEquals("spines at once", 3, seen().size)
         model.fill(all); shelf("All"); shot("$p-rows-many"); model.setNight(true); shot("$p-rows-many-night"); model.setNight(false)
         // the page goes up and down, all shelves together, and nothing slides sideways
         val was = seen().toMap(); rule.onRoot().performTouchInput { down(center); repeat(6) { moveBy(Offset(0f, -12f)); advanceEventTime(30) }; advanceEventTime(300); up() }; settle(); val now = seen().toMap(); for ((k, b) in was) now[k]?.let { assertEquals(k, b.left, it.left, .5f) }

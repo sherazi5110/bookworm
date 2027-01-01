@@ -282,7 +282,7 @@ private fun ShelfGlass(S: Float, width: Dp, rowH: Dp, foot: Float, over: Boolean
 private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp, foot: Float, wall: Along, start: Float, long: Float, popped: String?, carry: Carry, onPop: (String?) -> Unit) {
     val look = LocalLook.current; val light = LocalLight.current; val dens = LocalDensity.current; val u = S * dens.density; val view = width.value / S; val GLASS = rowH.value / S - foot
     fun d(n: Float) = (n * S).dp
-    val got = model.memory.earned; val fixed = remember(s.books, got, s.key, view) { standing(model, s, view) }
+    val got = model.memory.earned; val fixed = remember(s.books, s.covers, model.books.isEmpty(), got, s.key, view) { standing(model, s, view) }
     fun off() = wall.at - start * u
     val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun along(x: Float) = (x - (here[0]?.takeIf { it.isAttached }?.localToRoot(Offset.Zero)?.x ?: 0f) + off()) / u
@@ -330,7 +330,7 @@ private fun ShelfRow(model: AppModel, s: Section, S: Float, width: Dp, rowH: Dp,
     Box(Modifier.fillMaxWidth().height(rowH).zIndex(if (popped?.startsWith(s.key + "|") == true) 1f else 0f).onGloballyPositioned { here[0] = it }) {
         // ---- everything that slides ----
         if (!gone) Box(Modifier.graphicsLayer { translationX = -off() }.wrapContentSize(Alignment.TopStart, true).size(d(long), rowH).semantics { heading(); contentDescription = "${s.name}, ${if (s.key == "Continue") "Tap a book to carry on" else s.note}" }
-            .pointerInput(s.key, u) { val spot = { p: Offset -> val x = p.x / u; val r = currentRow(model, s.key, fixed, view); r.before[r.fixed.count { f -> r.at.getValue(f.key) + f.w / 2 < x }] }; detectTapGestures(onLongPress = { if (currentRow(model, s.key, fixed, view).end + 60 > view - SIDE) model.message = "This shelf is full. Ornaments come back when there is room." else model.held = Held.Space(s.key, spot(it)) }) { onPop(null) } }) {
+            .pointerInput(s.key, u, fixed, view) { val spot = { p: Offset -> val x = p.x / u; val r = currentRow(model, s.key, fixed, view); r.before[r.fixed.count { f -> r.at.getValue(f.key) + f.w / 2 < x }] }; detectTapGestures(onLongPress = { if (currentRow(model, s.key, fixed, view).end + 60 > view - SIDE) model.message = "This shelf is full. Ornaments come back when there is room." else model.held = Held.Space(s.key, spot(it)) }) { onPop(null) } }) {
             if (under > 0f) Canvas(Modifier.zIndex(-1f).fillMaxSize()) { val y = GLASS * u; val up = 120 * u; drawRect(Brush.verticalGradient(listOf(Color.Transparent, look.pool.copy(alpha = .5f * under)), y - up, y), Offset(0f, y - up), Size(size.width, up)) }
             // the glass's front edge passes in front of everything that stands on it; only a book drawn out comes before it
             Box(Modifier.zIndex(.5f).offset(y = d(GLASS)).size(d(long), 5.dp).graphicsLayer { clip = true }) { Canvas(Modifier.graphicsLayer { translationX = off() }.wrapContentSize(Alignment.TopStart, true).size(width, 5.dp)) { thinEdge(0f, look) } }
