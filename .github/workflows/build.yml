@@ -1,0 +1,72 @@
+name: Build
+
+# Every push to main is built, to show that the code in this repository makes the app.
+# A release is only made when somebody presses "Run workflow" on the Actions page.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write # to make the release
+    env:
+      RELEASE: ${{ github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Get the Android tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1" > /dev/null
+
+      # The app is signed with the same key as every version before it. Android refuses an update that is not.
+      - name: Get the signing key
+        if: env.RELEASE == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then echo "::error::The secret SIGNING_KEY is missing: Settings, Secrets and variables, Actions, New repository secret."; exit 1; fi
+          printf '%s' "$SIGNING_KEY" | base64 -d > app/test-key.jks
+
+      - name: Build the app
+        run: |
+          echo "learn.url=https://bookworm-notes.pages.dev" >> local.properties
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Check the app
+        id: app
+        run: |
+          T="$ANDROID_HOME/build-tools/36.0.0"; APK=$(ls app/build/outputs/apk/release/*.apk)
+          V=$("$T/aapt2" dump badging "$APK" | sed -n "s/^package:.* versionName='\([0-9.]*\)'.*/\1/p"); [ -n "$V" ]
+          "$T/zipalign" -c -P 16 4 "$APK"
+          "$T/apksigner" verify --min-sdk-version 29 "$APK"
+          if unzip -l "$APK" | grep -q personal-fonts; then echo "::error::Fonts that may not be shared are in the app."; exit 1; fi
+          if [ "$RELEASE" = true ]; then
+            "$T/apksigner" verify --min-sdk-version 29 --print-certs "$APK" | grep -q 83ed099ccd8511e0a0ee16d66492849d95a76783dd3a86ba07ecaf5f54ed3dda || { echo "::error::This is not the key of the versions before."; exit 1; }
+          fi
+          cp "$APK" "Bookworm-v$V.apk"; sha256sum "Bookworm-v$V.apk"; echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Make the release
+        if: env.RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.app.outputs.version }}
+        run: gh release create "v$V" "Bookworm-v$V.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Bookworm $V" --notes-file "docs/v$V.md"
+
+      - name: Put the key away
+        if: always()
+        run: rm -f app/test-key.jks
